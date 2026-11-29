@@ -1,5 +1,6 @@
 package pl.fireacademy.api.admin;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import pl.fireacademy.infrastructure.mail.EnrollmentMailService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -57,6 +59,7 @@ public class AdminEventService {
         if (request.startDate().isBefore(LocalDate.now())) {
             throw new IllegalArgumentException(msg.get("event.date.past"));
         }
+        validateTimes(request.startDate(), request.endDate(), request.startTime(), request.endTime());
 
         Event event;
 
@@ -97,6 +100,7 @@ public class AdminEventService {
                 && request.startDate().isBefore(LocalDate.now())) {
             throw new IllegalArgumentException(msg.get("event.date.past"));
         }
+        validateTimes(request.startDate(), request.endDate(), request.startTime(), request.endTime());
 
         var changes = new ArrayList<FieldChange>();
 
@@ -220,4 +224,17 @@ public class AdminEventService {
     private static String fmt(Object val) { return val != null ? val.toString() : ""; }
     private static String orEmpty(String val) { return val != null ? val : ""; }
     private static String fmtPrice(BigDecimal val) { return val != null ? val.stripTrailingZeros().toPlainString() + " PLN" : ""; }
+
+    /**
+     * On a single day the end must come after the start: 18:00 to 10:00 is a slip, and the site would
+     * print it as entered. Over several days it is not (a camp from the 19th 18:00 to the 24th 10:00),
+     * so the check applies only when the event starts and ends on the same date.
+     */
+    private void validateTimes(LocalDate startDate, @Nullable LocalDate endDate,
+                               @Nullable LocalTime startTime, @Nullable LocalTime endTime) {
+        boolean singleDay = endDate == null || endDate.equals(startDate);
+        if (singleDay && startTime != null && endTime != null && !endTime.isAfter(startTime)) {
+            throw new IllegalArgumentException(msg.get("event.time.end.before.start"));
+        }
+    }
 }

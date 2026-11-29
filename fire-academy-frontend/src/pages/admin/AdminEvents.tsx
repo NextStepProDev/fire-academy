@@ -18,7 +18,7 @@ import { hhmm } from '../../utils/dates'
 import { SHORT_STALE_MS } from '../../utils/queryFreshness'
 import { DateInput } from '../../components/ui/DateInput'
 import { OptionalTimeField } from '../../components/ui/OptionalTimeField'
-import { defaultEndFor } from '../../utils/timeOfDay'
+import { defaultEndFor, timeToMinutes } from '../../utils/timeOfDay'
 
 interface AdminEventsProps {
   category: EventCategory
@@ -459,6 +459,14 @@ export function AdminEvents({ category }: AdminEventsProps) {
 
   const handleSave = async () => {
     setSaveError(null)
+    // Same rule as the server, only for a single day: a camp from the 20th 18:00 to the 27th 10:00
+    // ends "earlier" in the day and is fine, but 18:00 to 10:00 on one day is a slip.
+    const singleDay = !form.endDate || form.endDate === form.startDate
+    if (singleDay && form.startTime && form.endTime
+      && timeToMinutes(form.endTime) <= timeToMinutes(form.startTime)) {
+      setSaveError(t('events.endAfterStart'))
+      return
+    }
     try {
       if (editItem) {
         await updateMut.mutateAsync(editItem.id)

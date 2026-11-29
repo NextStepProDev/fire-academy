@@ -13,6 +13,7 @@ const tMap: Record<string, string> = {
   'events.startDate': 'Data rozpoczęcia',
   'events.endDate': 'Data zakończenia',
   'events.location': 'Lokalizacja',
+  'events.endAfterStart': 'Koniec musi być po początku.',
   'actions.create': 'Dodaj',
   'actions.cancel': 'Anuluj',
   'actions.save': 'Zapisz',
@@ -56,9 +57,9 @@ const upcoming: EventInstance = {
   createdAt: '2026-01-01T00:00:00Z',
 }
 
-async function renderEvents() {
+async function renderEvents(event: EventInstance = upcoming) {
   const { adminApi } = await import('../../api/admin')
-  vi.mocked(adminApi.getEvents).mockResolvedValue([upcoming])
+  vi.mocked(adminApi.getEvents).mockResolvedValue([event])
   vi.mocked(adminApi.getEventTypes).mockResolvedValue([])
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -108,5 +109,35 @@ describe('AdminEvents', () => {
     await user.click(screen.getByRole('button', { name: 'Dodaj' }))
 
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  describe('end time', () => {
+    /** One day, 18:00 to 10:00: a slip the site would print as entered. Caught before anything is sent. */
+    it('refuses a single-day event that ends before it starts', async () => {
+      const user = userEvent.setup()
+      const adminApi = await renderEvents({
+        ...upcoming, endDate: null, startTime: '18:00:00', endTime: '10:00:00',
+      })
+
+      await user.click(await screen.findByRole('button', { name: 'Edytuj' }))
+      await user.type(screen.getByDisplayValue('1200'), '0')
+      await user.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Koniec musi być po początku.')
+      expect(adminApi.updateEvent).not.toHaveBeenCalled()
+    })
+
+    /** A camp from the 20th 18:00 to the 27th 10:00 ends "earlier" in the day, and that is fine. */
+    it('lets a multi-day event end earlier in the day than it started', async () => {
+      const user = userEvent.setup()
+      const adminApi = await renderEvents({ ...upcoming, startTime: '18:00:00', endTime: '10:00:00' })
+      vi.mocked(adminApi.updateEvent).mockResolvedValue(upcoming)
+
+      await user.click(await screen.findByRole('button', { name: 'Edytuj' }))
+      await user.type(screen.getByDisplayValue('1200'), '0')
+      await user.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      await waitFor(() => expect(adminApi.updateEvent).toHaveBeenCalled())
+    })
   })
 })
