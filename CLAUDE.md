@@ -81,6 +81,7 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 - Wersja Node'a dla frontu żyje **tylko** w `fire-academy-frontend/.nvmrc`. Obraz nie zawiera już Node'a — nie dokładać drugiego miejsca.
 
 **Proces**
+- Godzina (`LocalTime`) w encji ma `@JdbcType(LocalTimeJdbcType.class)`. Bez tego `hibernate.jdbc.time_zone: UTC` przy JVM na Europe/Warsaw zapisuje 18:00 jako 17:00 i cofa to przy odczycie — ekran się zgadza, a każdy odczyt SQL-em (eksport RODO) jest o godzinę za wcześnie. Przesunięcie jest zawsze równe 1 h (Hibernate liczy je na 1.01.1970, bez czasu letniego). Pilnują `LocalTimeColumnArchTest` i `HourStorageIntegrationTest`; dane naprawiła V43 (29.11.2026).
 - **Migracje SQL są niezmienne** — nawet poprawka komentarza w zaaplikowanym pliku zmienia checksum Flyway i wywala deploy.
 - Nowy pakiet w backendzie = własny `package-info.java` z `@NullMarked`. Adnotacja **nie schodzi do podpakietów** (mówi to javadoc JSpecify), więc bez tego pliku każde `@Nullable` w pakiecie niesie pół umowy: sąsiedzi mają nullowość *nieokreśloną*, a nie „niepustą". Pilnuje `NullMarkedPackagesTest` — druga asercja łapie literówkę w nazwie pakietu, którą `compileJava` przepuszcza bez słowa. Uwaga na skutek uboczny: repozytorium w oznaczonym pakiecie dostaje `MethodInvocationValidator`, więc `null` w argumencie rzuca `IllegalArgumentException` zamiast zwrócić pustkę.
 - Produkt po polsku, kod (komentarze, logi, commity, PR) po angielsku.
@@ -119,9 +120,9 @@ CLAUDE.md · API.md · MIGRATIONS.md · DECISIONS-SECURITY.md · DECISIONS-TRAIN
 
 ## Baza danych — Flyway
 
-**Obecny stan: V42 (wszystko na `main`). Kolejna migracja: V43.**
+**Obecny stan: V43 (wszystko na `main`). Kolejna migracja: V44.**
 
-Pełna historia V1–V42 z opisem każdej zmiany → [`MIGRATIONS.md`](MIGRATIONS.md).
+Pełna historia V1–V43 z opisem każdej zmiany → [`MIGRATIONS.md`](MIGRATIONS.md).
 Uzasadnienia decyzji treningowych (V24–V39) → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md).
 
 ---
