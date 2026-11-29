@@ -1,6 +1,8 @@
 package pl.fireacademy.domain.training;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcType;
+import org.hibernate.type.descriptor.jdbc.LocalTimeJdbcType;
 import org.jspecify.annotations.Nullable;
 import pl.fireacademy.domain.event.EventType;
 import pl.fireacademy.domain.instructor.Instructor;
@@ -36,10 +38,14 @@ public class TrainingSlot {
     private int dayOfWeek;
 
     @Column(name = "start_time", nullable = false)
+    // A wall-clock hour, stored as entered. Without this, hibernate.jdbc.time_zone (UTC) stores 18:00 as
+    // 17:00 and undoes it on read: right on screen, an hour early in every plain SQL read (GDPR export).
+    @JdbcType(LocalTimeJdbcType.class)
     private LocalTime startTime;
 
     @Nullable
     @Column(name = "end_time")
+    @JdbcType(LocalTimeJdbcType.class)
     private LocalTime endTime;
 
     @Nullable
