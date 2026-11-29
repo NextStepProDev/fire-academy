@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
@@ -22,6 +22,12 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  // Whether the next change to the list should land on the newest message. True on open (a chat
+  // reads from the bottom), true after my own send (otherwise the new bubble lands below the fold
+  // and looks unsent), and otherwise it follows the reader: someone scrolled up to an older message
+  // is not yanked down by a background refetch bringing in the other side's reply.
+  const stickToBottomRef = useRef(true)
 
   const commentsQuery = useQuery({
     queryKey: ['training-comments', trainingId],
@@ -29,10 +35,24 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
     staleTime: SHORT_STALE_MS,
   })
 
+  // Layout effect, not a plain one: the jump happens before paint, so the thread never flashes at
+  // the top first. Photo placeholders reserve their height (CommentPhoto), so scrollHeight is final.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (list && stickToBottomRef.current) list.scrollTop = list.scrollHeight
+  }, [commentsQuery.data])
+
+  const trackScroll = () => {
+    const list = listRef.current
+    if (!list) return
+    stickToBottomRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 24
+  }
+
   const addMutation = useMutation({
     mutationFn: ({ text, file }: { text: string; file: File | null }) =>
       adapter.addComment(trainingId, text, file),
     onSuccess: () => {
+      stickToBottomRef.current = true
       setBody('')
       clearPhoto()
       setError(null)
@@ -90,7 +110,7 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
       {commentsQuery.isLoading ? (
         <LoadingSpinner size="sm" />
       ) : commentsQuery.data && commentsQuery.data.length > 0 ? (
-        <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
+        <ul ref={listRef} onScroll={trackScroll} className="max-h-56 space-y-2 overflow-y-auto pr-1">
           {commentsQuery.data.map(comment => (
             <li key={comment.id} className={clsx('flex', isMine(comment.fromCoach) ? 'justify-end' : 'justify-start')}>
               <div className={clsx(
