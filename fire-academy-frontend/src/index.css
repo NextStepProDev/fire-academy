@@ -100,3 +100,11 @@ html {
   .intro-glow  { animation: none; filter: drop-shadow(0 0 22px rgba(249, 115, 22, 0.45)); }
   .global-loading-sweep { animation-duration: 2s; }
 }
+
+/* The time picker's columns scroll, but a scrollbar inside a three-row wheel is only noise. */
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

@@ -73,6 +73,7 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 - `fetchApi` ponawia **tylko** `GET`/`HEAD`. Ponowiony zapis tworzy drugi wpis.
 - `staleTime: 0` jest błędem (lawina żądań przy powrocie na kartę) — jest `SHORT_STALE_MS` z `utils/queryFreshness.ts`.
 - Surowy `<input type="date">` poza `components/ui/DateInput` wywala build.
+- Surowy `<input type="time">` poza `components/ui/TimeScrollPicker` też wywala build (`timeInput.test.ts`): na komputerze natywne pole to goły tekst, Safari nie ma żadnego wyboru. Godzina opcjonalna (koniec wydarzenia/slotu, start wydarzenia) idzie przez `OptionalTimeField` — samo kółko nie umie powiedzieć „bez godziny”.
 
 **Obrazy i CI → [`INFRA.md`](INFRA.md)**
 - Obraz **pakuje** artefakt, który przeszedł testy (`app.jar` / `dist/` jadą z joba testowego artefaktem workflow). **`Dockerfile`, który kompiluje aplikację, to regres** — testowana i wdrażana byłaby inna kompilacja. Ręczny `docker build` wymaga wcześniej `./gradlew clean bootJar && cp build/libs/*.jar app.jar` (front: `npm run build`).

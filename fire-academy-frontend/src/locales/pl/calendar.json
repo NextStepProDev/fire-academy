@@ -50,6 +50,7 @@
     "setTime": "Ustaw godzinę",
     "startTime": "Od",
     "endTime": "Do",
+    "endAfterStart": "Godzina zakończenia musi być późniejsza niż rozpoczęcia.",
     "save": "Zapisz",
     "cancel": "Anuluj",
     "refresh": "Odśwież i spróbuj ponownie"
