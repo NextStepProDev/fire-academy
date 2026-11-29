@@ -17,6 +17,8 @@ import { todayIso } from '../../utils/calendarRange'
 import { hhmm } from '../../utils/dates'
 import { SHORT_STALE_MS } from '../../utils/queryFreshness'
 import { DateInput } from '../../components/ui/DateInput'
+import { OptionalTimeField } from '../../components/ui/OptionalTimeField'
+import { defaultEndFor } from '../../utils/timeOfDay'
 
 interface AdminEventsProps {
   category: EventCategory
@@ -546,19 +548,16 @@ export function AdminEvents({ category }: AdminEventsProps) {
               <DateInput value={form.endDate} min={form.startDate || undefined} onChange={endDate => setForm(f => ({ ...f, endDate }))} className={inputClass} />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.startTime')}</label>
-              <input type="time" value={form.startTime} onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))} className={inputClass} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.endTime')}</label>
-              <input type="time" value={form.endTime} onChange={e => setForm(f => ({ ...f, endTime: e.target.value }))} className={inputClass} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.location')}</label>
-              <input value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} className={inputClass} />
-            </div>
+          {/* Wheels, not <input type="time"> (no picker for a mouse in Safari); both hours optional. */}
+          <div className="grid grid-cols-2 gap-4">
+            <OptionalTimeField label={t('events.startTime')} value={form.startTime} initialValue="17:00"
+              onChange={startTime => setForm(f => ({ ...f, startTime }))} />
+            <OptionalTimeField label={t('events.endTime')} value={form.endTime} initialValue={defaultEndFor(form.startTime)}
+              onChange={endTime => setForm(f => ({ ...f, endTime }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.location')}</label>
+            <input value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} className={inputClass} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

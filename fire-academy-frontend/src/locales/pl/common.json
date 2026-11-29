@@ -55,5 +55,11 @@
     "title": "Nie ma takiej strony",
     "description": "Adres jest nieprawidłowy albo strona została usunięta. Sprawdź, czy link jest kompletny — albo przejdź do jednej z sekcji poniżej.",
     "home": "Strona główna"
+  },
+  "timePicker": {
+    "hour": "godzina",
+    "minute": "minuty",
+    "set": "Ustaw godzinę",
+    "clear": "Usuń godzinę"
   }
 }

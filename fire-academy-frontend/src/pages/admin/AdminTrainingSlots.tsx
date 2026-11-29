@@ -17,6 +17,8 @@ import clsx from 'clsx'
 import { inputClass } from '../../utils/fieldClass'
 import { SHORT_STALE_MS } from '../../utils/queryFreshness'
 import { DateInput } from '../../components/ui/DateInput'
+import { OptionalTimeField } from '../../components/ui/OptionalTimeField'
+import { defaultEndFor } from '../../utils/timeOfDay'
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const
 
@@ -745,15 +747,13 @@ export function AdminTrainingSlots() {
               {DAYS.map(d => <option key={d} value={d}>{t(`days.${d}`)}</option>)}
             </select>
           </div>
+          {/* Wheels, not <input type="time"> (no picker for a mouse in Safari). The start is required. */}
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.startTime')}</label>
-              <input type="time" value={form.startTime} onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))} className={fieldClass(showEditErrors && !form.startTime, !form.startTime)} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.endTime')}</label>
-              <input type="time" value={form.endTime} onChange={e => setForm(f => ({ ...f, endTime: e.target.value }))} className={fieldClass(false, !form.endTime)} />
-            </div>
+            <OptionalTimeField label={t('trainingSlots.startTime')} value={form.startTime} initialValue="17:00" required
+              invalid={showEditErrors && !form.startTime}
+              onChange={startTime => setForm(f => ({ ...f, startTime }))} />
+            <OptionalTimeField label={t('trainingSlots.endTime')} value={form.endTime} initialValue={defaultEndFor(form.startTime)}
+              onChange={endTime => setForm(f => ({ ...f, endTime }))} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -803,14 +803,12 @@ export function AdminTrainingSlots() {
                   {DAYS.map(d => <option key={d} value={d}>{t(`days.${d}`)}</option>)}
                 </select>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-surface-400 mb-1">{t('trainingSlots.startTime')}</label>
-                    <input type="time" value={r.startTime} onChange={e => updateRow(i, { startTime: e.target.value })} className={fieldClass(showCreateErrors && !r.startTime, !r.startTime)} />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-surface-400 mb-1">{t('trainingSlots.endTime')}</label>
-                    <input type="time" value={r.endTime} onChange={e => updateRow(i, { endTime: e.target.value })} className={fieldClass(false, !r.endTime)} />
-                  </div>
+                  <OptionalTimeField label={t('trainingSlots.startTime')} value={r.startTime} initialValue="17:00" required
+                    invalid={showCreateErrors && !r.startTime} labelClassName="block text-xs text-surface-400 mb-1"
+                    onChange={startTime => updateRow(i, { startTime })} />
+                  <OptionalTimeField label={t('trainingSlots.endTime')} value={r.endTime} initialValue={defaultEndFor(r.startTime)}
+                    labelClassName="block text-xs text-surface-400 mb-1"
+                    onChange={endTime => updateRow(i, { endTime })} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>

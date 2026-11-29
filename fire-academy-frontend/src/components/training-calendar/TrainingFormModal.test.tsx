@@ -23,6 +23,7 @@ const tMap: Record<string, string> = {
   'form.setTime': 'Ustaw godzinę',
   'form.startTime': 'Od',
   'form.endTime': 'Do',
+  'form.endAfterStart': 'Koniec musi być po starcie.',
   'form.save': 'Zapisz',
   'form.cancel': 'Anuluj',
   'form.refresh': 'Odśwież i spróbuj ponownie',
@@ -142,7 +143,66 @@ describe('TrainingFormModal', () => {
     await user.click(screen.getByRole('button', { name: 'Zapisz' }))
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ startTime: '17:00' })))
+      expect.objectContaining({ startTime: '17:00', endTime: '18:00' })))
+  })
+
+  describe('time wheels', () => {
+    const hourOf = (label: string) => screen.getByRole('spinbutton', { name: `${label}: timePicker.hour` })
+
+    async function openTimedForm(training: PersonalTraining | null = null) {
+      const user = userEvent.setup()
+      const onSubmit = vi.fn().mockResolvedValue(undefined)
+      renderForm(onSubmit, vi.fn(), training)
+      if (!training) {
+        await user.type(screen.getByLabelText('Nazwa'), 'Sparing')
+        await user.click(screen.getByLabelText('Ustaw godzinę'))
+      }
+      return { user, onSubmit }
+    }
+
+    it('moves the end with the start, keeping the length', async () => {
+      const { user, onSubmit } = await openTimedForm()
+
+      hourOf('Do').focus()
+      await user.keyboard('{ArrowUp}') // 17:00–19:00, two hours long
+      hourOf('Od').focus()
+      await user.keyboard('{ArrowUp}{ArrowUp}')
+      await user.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ startTime: '19:00', endTime: '21:00' })))
+    })
+
+    it('refuses an end that is not after the start', async () => {
+      const { user, onSubmit } = await openTimedForm()
+
+      hourOf('Do').focus()
+      await user.keyboard('{ArrowDown}') // 17:00–17:00
+      await user.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      expect(await screen.findByText('Koniec musi być po starcie.')).toBeInTheDocument()
+      expect(onSubmit).not.toHaveBeenCalled()
+    })
+
+    it('gives a training saved without an end the default length when it is edited', async () => {
+      const { user, onSubmit } = await openTimedForm(existing({ startTime: '18:30:00', endTime: null }))
+
+      await user.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ startTime: '18:30', endTime: '19:30' })))
+    })
+
+    it('stops the end at the last time the wheel can show', async () => {
+      const { user, onSubmit } = await openTimedForm()
+
+      hourOf('Od').focus()
+      await user.keyboard('{End}') // 23:00, an hour later would be past midnight
+      await user.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ startTime: '23:00', endTime: '23:55' })))
+    })
   })
 
   it('refuses to submit without a title', async () => {
