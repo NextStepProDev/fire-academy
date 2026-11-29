@@ -453,6 +453,7 @@
     "endDate": "Data zakończenia",
     "startTime": "Początek",
     "endTime": "Koniec",
+    "endAfterStart": "Godzina zakończenia musi być późniejsza niż rozpoczęcia.",
     "location": "Lokalizacja",
     "price": "Cena (PLN)",
     "maxParticipants": "Maks. uczestników",

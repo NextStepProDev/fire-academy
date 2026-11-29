@@ -350,6 +350,74 @@ class AdminEventServiceTest {
         assertThrows(NotFoundException.class, () -> service.update(unknownId, request));
     }
 
+    /**
+     * One day, 18:00 to 10:00: a slip of the hand, and the site would show "18:00 – 10:00". Refused like
+     * the same mistake on a recurring slot.
+     */
+    @Test
+    void shouldRejectASingleDayEventThatEndsBeforeItStarts() {
+        when(msg.get("event.time.end.before.start")).thenReturn("Koniec przed startem");
+        CreateEventRequest request = new CreateEventRequest(
+            eventTypeId, null, null, EventCategory.TRAINING,
+            LocalDate.now().plusDays(7), null, LocalTime.of(18, 0), LocalTime.of(10, 0),
+            null, null, null
+        );
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.create(request));
+        assertEquals("Koniec przed startem", ex.getMessage());
+        verify(eventRepository, never()).save(any());
+    }
+
+    /** An end date equal to the start date is the same single day, and an end equal to the start is no length. */
+    @Test
+    void shouldRejectASingleDayEventThatEndsWhenItStarts() {
+        when(msg.get("event.time.end.before.start")).thenReturn("Koniec przed startem");
+        LocalDate day = LocalDate.now().plusDays(7);
+        CreateEventRequest request = new CreateEventRequest(
+            eventTypeId, null, null, EventCategory.TRAINING,
+            day, day, LocalTime.of(18, 0), LocalTime.of(18, 0),
+            null, null, null
+        );
+
+        assertThrows(IllegalArgumentException.class, () -> service.create(request));
+    }
+
+    /** A camp from the 19th 18:00 to the 24th 10:00 ends "earlier" in the day than it starts, and is fine. */
+    @Test
+    void shouldAllowAMultiDayEventToEndEarlierInTheDayThanItStarted() {
+        when(eventTypeRepository.findById(eventTypeId)).thenReturn(Optional.of(eventType));
+        when(eventRepository.save(any(Event.class))).thenAnswer(inv -> {
+            Event saved = inv.getArgument(0);
+            setIdUnchecked(saved, eventId);
+            return saved;
+        });
+        LocalDate start = LocalDate.now().plusDays(7);
+        CreateEventRequest request = new CreateEventRequest(
+            eventTypeId, null, null, EventCategory.CAMP,
+            start, start.plusDays(5), LocalTime.of(18, 0), LocalTime.of(10, 0),
+            null, null, null
+        );
+
+        EventResponse result = service.create(request);
+
+        assertEquals(LocalTime.of(10, 0), result.endTime());
+    }
+
+    @Test
+    void shouldRejectEditingASingleDayEventToEndBeforeItStarts() {
+        when(eventRepository.findById(eventId)).thenReturn(Optional.of(event));
+        when(msg.get("event.time.end.before.start")).thenReturn("Koniec przed startem");
+        UpdateEventRequest request = new UpdateEventRequest(
+            eventTypeId, null, null,
+            event.getStartDate(), null, LocalTime.of(18, 0), LocalTime.of(10, 0),
+            null, null, null
+        );
+
+        var ex = assertThrows(IllegalArgumentException.class, () -> service.update(eventId, request));
+        assertEquals("Koniec przed startem", ex.getMessage());
+        verify(eventRepository, never()).save(any());
+    }
+
     /** All eight labels are evaluated on every update, whether or not anything changed. */
     private void stubChangeLabels() {
         when(msg.get("email.change.name")).thenReturn("Nazwa");
