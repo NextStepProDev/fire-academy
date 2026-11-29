@@ -175,6 +175,73 @@ describe('CommentThread', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('najwyżej 3 zdjęcia')
   })
 
+  describe('scroll position', () => {
+    // jsdom has no layout: scrollHeight is always 0 and scrollTop ignores writes. A fixed-height list
+    // whose scrollTop remembers what was set is enough to see where the thread was left.
+    const scrollTops = new WeakMap<Element, number>()
+    beforeEach(() => {
+      vi.spyOn(HTMLUListElement.prototype, 'scrollHeight', 'get').mockReturnValue(800)
+      vi.spyOn(HTMLUListElement.prototype, 'clientHeight', 'get').mockReturnValue(224)
+      Object.defineProperty(HTMLUListElement.prototype, 'scrollTop', {
+        configurable: true,
+        get(this: Element) { return scrollTops.get(this) ?? 0 },
+        set(this: Element, v: number) { scrollTops.set(this, v) },
+      })
+    })
+    afterEach(() => {
+      delete (HTMLUListElement.prototype as Partial<HTMLUListElement>).scrollTop
+    })
+
+    it('should open the thread on the newest message', async () => {
+      renderThread(stubAdapter([comment()]))
+      const list = (await screen.findByText('Dobra robota')).closest('ul')!
+      expect(list.scrollTop).toBe(800)
+    })
+
+    /** The reported bug: the sent bubble landed below the fold and looked as if it never went out. */
+    it('should scroll to my own comment after sending it, even when scrolled up', async () => {
+      const mine = comment({ id: 'c2', body: 'Nogi ciężkie', fromCoach: false })
+      const adapter = stubAdapter([comment()])
+      ;(adapter.getComments as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([comment()])
+        .mockResolvedValue([comment(), mine])
+      renderThread(adapter)
+      const user = userEvent.setup()
+
+      const list = (await screen.findByText('Dobra robota')).closest('ul')!
+      list.scrollTop = 0
+      list.dispatchEvent(new Event('scroll'))
+
+      await user.type(screen.getByPlaceholderText('Napisz wiadomość…'), 'Nogi ciężkie')
+      await user.click(screen.getByRole('button', { name: /Wyślij/ }))
+
+      await screen.findByText('Nogi ciężkie', { selector: 'p' })
+      expect(list.scrollTop).toBe(800)
+    })
+
+    it('should not pull a reader scrolled up to older messages down on a refetch', async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const reply = comment({ id: 'c2', body: 'Jak poszło?' })
+      const adapter = stubAdapter([comment()])
+      ;(adapter.getComments as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([comment()])
+        .mockResolvedValue([comment(), reply])
+      render(
+        <QueryClientProvider client={client}>
+          <CommentThread trainingId="t1" adapter={adapter} />
+        </QueryClientProvider>,
+      )
+
+      const list = (await screen.findByText('Dobra robota')).closest('ul')!
+      list.scrollTop = 100
+      list.dispatchEvent(new Event('scroll'))
+
+      await client.invalidateQueries({ queryKey: ['training-comments', 't1'] })
+      await screen.findByText('Jak poszło?')
+      expect(list.scrollTop).toBe(100)
+    })
+  })
+
   it('should render a photo-only comment without an empty text line', async () => {
     const adapter = stubAdapter([comment({
       body: null,
