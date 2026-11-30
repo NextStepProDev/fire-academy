@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -28,7 +29,7 @@ public class AdminEmailConfig {
                 : Arrays.stream(raw.split(","))
                         .map(String::trim)
                         .filter(s -> !s.isEmpty())
-                        .map(String::toLowerCase)
+                        .map(s -> s.toLowerCase(Locale.ROOT))
                         .collect(Collectors.toUnmodifiableSet());
     }
 
@@ -46,7 +47,7 @@ public class AdminEmailConfig {
     }
 
     public boolean isAdminEmail(String email) {
-        return email != null && adminEmails.contains(email.toLowerCase().trim());
+        return email != null && adminEmails.contains(email.toLowerCase(Locale.ROOT).trim());
     }
 
     // Technical/developer accounts — hidden from the admin users list despite holding admin privileges.
@@ -55,6 +56,6 @@ public class AdminEmailConfig {
     }
 
     public boolean isHiddenEmail(String email) {
-        return email != null && hiddenEmails.contains(email.toLowerCase().trim());
+        return email != null && hiddenEmails.contains(email.toLowerCase(Locale.ROOT).trim());
     }
 }

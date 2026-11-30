@@ -19,6 +19,7 @@ import { SHORT_STALE_MS } from '../../utils/queryFreshness'
 import { DateInput } from '../../components/ui/DateInput'
 import { OptionalTimeField } from '../../components/ui/OptionalTimeField'
 import { defaultEndFor, timeToMinutes } from '../../utils/timeOfDay'
+import { invalidateEnrollmentChange } from '../../utils/enrollmentInvalidation'
 
 interface AdminEventsProps {
   category: EventCategory
@@ -88,20 +89,15 @@ function EventCard({
     onMutate: () => setAddError(null),
     onError: (e: Error) => setAddError(e.message),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'enrollments', event.id] })
-      queryClient.invalidateQueries({ queryKey: ['admin', 'events'] })
-      queryClient.invalidateQueries({ queryKey: ['public', 'events'] })
+      invalidateEnrollmentChange(queryClient, { eventId: event.id, userId: selectedUserId })
       setIsAdding(false)
     },
   })
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => adminApi.deleteEnrollment(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'enrollments', event.id] })
-      queryClient.invalidateQueries({ queryKey: ['admin', 'events'] })
-      queryClient.invalidateQueries({ queryKey: ['public', 'events'] })
-    },
+    // The removed person is known only by the enrollment id here, so every user card is refreshed.
+    onSuccess: () => invalidateEnrollmentChange(queryClient, { eventId: event.id }),
     onError: (e: Error) => showToast(e.message, 'error'),
   })
 

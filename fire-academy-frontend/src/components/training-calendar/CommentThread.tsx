@@ -74,12 +74,15 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
     clearPhoto()
   }
 
+  // The preview's object URL is released when it is replaced AND when the thread unmounts. It used
+  // to be revoked only on clear, so closing the card with a photo picked kept the image in memory.
+  useEffect(() => () => {
+    if (photoPreview) URL.revokeObjectURL(photoPreview)
+  }, [photoPreview])
+
   const clearPhoto = () => {
     setPhoto(null)
-    setPhotoPreview(previous => {
-      if (previous) URL.revokeObjectURL(previous)
-      return null
-    })
+    setPhotoPreview(null)
   }
 
   const pickPhoto = async (e: ChangeEvent<HTMLInputElement>) => {

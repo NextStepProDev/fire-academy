@@ -181,4 +181,13 @@ class OAuth2UserServiceTest {
         assertThrows(OAuth2AuthenticationException.class,
             () -> service.processOAuth2User("facebook", input));
     }
+
+    // Google's names come with no pattern applied: CR/LF reached mail subjects as they came, and a name
+    // over the 100-character column failed the INSERT, ending the sign-in in a 500.
+    @Test
+    void shouldCleanAGoogleNameBeforeStoringIt() {
+        assertEquals("Ola Bcc: x", OAuth2UserService.cleanName("Ola\r\nBcc: x"));
+        assertEquals(100, OAuth2UserService.cleanName("a".repeat(250)).length());
+        assertEquals("Zoë", OAuth2UserService.cleanName("  Zoë \t"));
+    }
 }

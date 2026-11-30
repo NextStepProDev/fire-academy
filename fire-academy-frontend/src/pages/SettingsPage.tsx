@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Camera, ChevronDown, LogOut, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -69,10 +69,13 @@ export function SettingsPage() {
     setCropSrc(URL.createObjectURL(source))
   }
 
-  const closeCropper = () => {
+  // Released when the cropper closes AND when the page is left with it open, which used to keep
+  // the picked photo in memory.
+  useEffect(() => () => {
     if (cropSrc) URL.revokeObjectURL(cropSrc)
-    setCropSrc(null)
-  }
+  }, [cropSrc])
+
+  const closeCropper = () => setCropSrc(null)
 
   const handleAvatarSave = async (blob: Blob) => {
     try {

@@ -1,5 +1,6 @@
 package pl.fireacademy.config;
 
+import pl.fireacademy.infrastructure.mail.MailDispatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -83,7 +84,7 @@ public class OAuth2UserService extends DefaultOAuth2UserService {
         user.setPreferredLanguage(detectLanguage());
         user.setRole(adminEmailConfig.isAdminEmail(email) ? UserRole.ADMIN : UserRole.USER);
         if (user.isAdmin()) {
-            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during OAuth2 registration", email);
+            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during OAuth2 registration", MailDispatcher.maskAddress(email));
         }
         User savedUser = userRepository.save(user);
         authMailService.sendWelcomeEmail(savedUser);
@@ -95,7 +96,7 @@ public class OAuth2UserService extends DefaultOAuth2UserService {
         if (!user.isAdmin() && adminEmailConfig.isAdminEmail(user.getEmail())) {
             user.setRole(UserRole.ADMIN);
             userRepository.save(user);
-            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during OAuth2 login", user.getEmail());
+            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during OAuth2 login", MailDispatcher.maskAddress(user.getEmail()));
         }
     }
 
@@ -141,7 +142,30 @@ public class OAuth2UserService extends DefaultOAuth2UserService {
 
     private String getStringOrDefault(Map<String, Object> map, String key, String defaultValue) {
         Object value = map.get(key);
-        return value instanceof String s ? s : defaultValue;
+        if (!(value instanceof String s)) {
+            return defaultValue;
+        }
+        String clean = cleanName(s);
+        return clean.isEmpty() ? defaultValue : clean;
+    }
+
+    /**
+     * A name as Google sends it is not a name as registration accepts it: no pattern is applied, so
+     * control characters (CR/LF straight into mail subjects) arrived as they came, and anything over
+     * the 100-character columns failed the INSERT — a sign-in that ends in a 500. Rendering is escaped
+     * separately; this keeps the stored value inside what the column and a header can hold. The same
+     * rule as in climbing.
+     */
+    static String cleanName(String raw) {
+        String noControls = raw.codePoints()
+            .map(cp -> Character.isISOControl(cp) ? ' ' : cp)
+            .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+            .toString()
+            .replaceAll("\\s+", " ")
+            .strip();
+        return noControls.codePointCount(0, noControls.length()) <= 100
+            ? noControls
+            : noControls.substring(0, noControls.offsetByCodePoints(0, 100));
     }
 
     private String detectLanguage() {

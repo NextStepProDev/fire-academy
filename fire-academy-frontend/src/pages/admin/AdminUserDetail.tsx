@@ -14,6 +14,7 @@ import type { EventCategory, EventInstance, UserEnrollment } from '../../types'
 import clsx from 'clsx'
 import { inputClassLg, textareaClassLg } from '../../utils/fieldClass'
 import { todayIso } from '../../utils/calendarRange'
+import { invalidateEnrollmentChange } from '../../utils/enrollmentInvalidation'
 
 const categoryLabelKey: Record<EventCategory, string> = {
   TRAINING: 'archive.categoryTraining',
@@ -86,7 +87,7 @@ export function AdminUserDetail({ userId, onBack }: { userId: string; onBack: ()
     onSuccess: () => {
       showToast(t('users.detail.removeEnrollmentSuccess'))
       setToDelete(null)
-      invalidate()
+      invalidateEnrollmentChange(queryClient, { userId })
     },
     onError: (e: Error) => showToast(e.message, 'error'),
   })
@@ -101,9 +102,10 @@ export function AdminUserDetail({ userId, onBack }: { userId: string; onBack: ()
     onSuccess: () => {
       showToast(t('users.detail.addEnrollmentSuccess'))
       setAddOpen(false)
+      // Refresh by the event that was picked, not just the card: the event lists and counts change too.
+      invalidateEnrollmentChange(queryClient, { eventId: selectedEventId, userId })
       setSelectedEventId('')
       setNote('')
-      invalidate()
     },
     onError: (e: Error) => showToast(e.message, 'error'),
   })
