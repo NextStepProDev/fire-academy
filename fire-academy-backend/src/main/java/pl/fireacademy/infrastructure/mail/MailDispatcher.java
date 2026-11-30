@@ -92,24 +92,41 @@ public class MailDispatcher {
                 }
                 mailSender.send(message);
                 if (attempt > 1) {
-                    log.info("Email sent to {} on attempt {}/{}", to, attempt, maxAttempts);
+                    log.info("Email sent to {} on attempt {}/{}", maskAddress(to), attempt, maxAttempts);
                 } else {
-                    log.info("Email sent to: {}", to);
+                    log.info("Email sent to: {}", maskAddress(to));
                 }
                 return;
             } catch (MailException | jakarta.mail.MessagingException e) {
                 if (attempt < maxAttempts) {
                     long delay = backoffMs[Math.min(attempt - 1, backoffMs.length - 1)];
                     log.warn("Email to {} failed (attempt {}/{}), retrying in {} ms: {}",
-                            to, attempt, maxAttempts, delay, e.getMessage());
+                            maskAddress(to), attempt, maxAttempts, delay, e.getMessage());
                     if (!sleep(delay)) {
                         return; // interrupted while waiting
                     }
                 } else {
-                    log.error("MAIL_DELIVERY_FAILED to={} after {} attempts", to, maxAttempts, e);
+                    log.error("MAIL_DELIVERY_FAILED to={} after {} attempts", maskAddress(to), maxAttempts, e);
                 }
             }
         }
+    }
+
+    /**
+     * An address as it may appear in a log line: the first letter and the domain, {@code j***@gmail.com}.
+     * Logs are kept and read outside the database's protection, so a full address there is personal data
+     * processed for no purpose; this still tells two people apart and says which provider refused a mail.
+     * The same format as the sibling apps.
+     */
+    public static String maskAddress(String address) {
+        if (address == null) {
+            return "null";
+        }
+        int at = address.lastIndexOf('@');
+        if (at <= 0) {
+            return "***";
+        }
+        return address.charAt(0) + "***" + address.substring(at);
     }
 
     /** @return false when the thread was interrupted while waiting. */

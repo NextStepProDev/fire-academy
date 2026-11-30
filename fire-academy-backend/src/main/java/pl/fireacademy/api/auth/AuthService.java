@@ -1,5 +1,6 @@
 package pl.fireacademy.api.auth;
 
+import pl.fireacademy.infrastructure.mail.MailDispatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -120,7 +121,7 @@ public class AuthService {
 
         if (adminEmailConfig.isAdminEmail(user.getEmail())) {
             user.setRole(UserRole.ADMIN);
-            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during registration", user.getEmail());
+            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during registration", MailDispatcher.maskAddress(user.getEmail()));
         }
 
         try {
@@ -129,10 +130,10 @@ public class AuthService {
             // Two submissions of the same address racing past the existence check above (a double click,
             // or the client retrying a request that already landed) hit the users.email UNIQUE index.
             // Report it as the ordinary "this e-mail is taken" 400, not a 500.
-            log.debug("Registration lost the race on a duplicate e-mail: {}", user.getEmail());
+            log.debug("Registration lost the race on a duplicate e-mail: {}", MailDispatcher.maskAddress(user.getEmail()));
             throw new IllegalArgumentException(msg.get("auth.email.exists"));
         }
-        log.info("User registered: {}", user.getEmail());
+        log.info("User registered: {}", MailDispatcher.maskAddress(user.getEmail()));
 
         sendVerificationEmail(user);
 
@@ -176,7 +177,7 @@ public class AuthService {
         boolean passwordMatches = passwordEncoder.matches(request.password(), user.getPasswordHash());
 
         if (user.isAccountLocked()) {
-            log.warn("Login attempt for locked account: {}", request.email());
+            log.warn("Login attempt for locked account: {}", MailDispatcher.maskAddress(request.email()));
             if (passwordMatches) {
                 throw new IllegalStateException(msg.get("auth.login.locked", user.getRemainingLockoutMinutes()));
             }
@@ -184,12 +185,12 @@ public class AuthService {
         }
 
         if (!passwordMatches) {
-            log.debug("Invalid password attempt for: {}", request.email());
+            log.debug("Invalid password attempt for: {}", MailDispatcher.maskAddress(request.email()));
             // Increment failed attempts and potentially lock the account
             user.incrementFailedLoginAttempts();
             userRepository.save(user);
             if (user.isAccountLocked()) {
-                log.warn("Account locked due to failed attempts: {}", request.email());
+                log.warn("Account locked due to failed attempts: {}", MailDispatcher.maskAddress(request.email()));
                 throw new IllegalStateException(msg.get("auth.login.locked", user.getRemainingLockoutMinutes()));
             }
             throw new IllegalArgumentException(msg.get("auth.login.invalid"));
@@ -208,10 +209,10 @@ public class AuthService {
         if (!user.isAdmin() && adminEmailConfig.isAdminEmail(user.getEmail())) {
             user.setRole(UserRole.ADMIN);
             userRepository.save(user);
-            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during login", user.getEmail());
+            log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during login", MailDispatcher.maskAddress(user.getEmail()));
         }
 
-        log.info("User logged in: {}", user.getEmail());
+        log.info("User logged in: {}", MailDispatcher.maskAddress(user.getEmail()));
         return generateTokens(user);
     }
 
@@ -232,7 +233,7 @@ public class AuthService {
         authMailService.sendWelcomeEmail(user);
         authMailService.sendNewUserAdminNotification(user);
 
-        log.info("Email verified for: {}", user.getEmail());
+        log.info("Email verified for: {}", MailDispatcher.maskAddress(user.getEmail()));
         return new MessageResponse(msg.get("auth.verify.success"));
     }
 
@@ -314,7 +315,7 @@ public class AuthService {
 
         authMailService.sendPasswordChangedNotification(user);
 
-        log.info("Password reset for: {}", user.getEmail());
+        log.info("Password reset for: {}", MailDispatcher.maskAddress(user.getEmail()));
         return new MessageResponse(msg.get("auth.reset.success"));
     }
 
@@ -347,7 +348,7 @@ public class AuthService {
             authTokenRepository.save(storedToken);
         }
 
-        log.debug("Tokens refreshed for: {}", user.getEmail());
+        log.debug("Tokens refreshed for: {}", MailDispatcher.maskAddress(user.getEmail()));
         return generateTokens(user);
     }
 

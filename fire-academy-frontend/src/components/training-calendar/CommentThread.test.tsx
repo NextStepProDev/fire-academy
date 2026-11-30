@@ -308,4 +308,21 @@ describe('CommentThread', () => {
     expect(image).toHaveAttribute('width', '590')
     expect(image).toHaveAttribute('height', '1280')
   })
+
+  // The preview was revoked only on clear, so closing the card with a photo picked kept it in memory.
+  it('should release the photo preview when the thread closes', async () => {
+    const { container, unmount } = renderThread(stubAdapter([]))
+    const user = userEvent.setup()
+
+    const input = container.querySelector('input[type="file"]')!
+    await user.upload(input as HTMLInputElement,
+      new File([new ArrayBuffer(2_400_000)], 'garmin.png', { type: 'image/png' }))
+    await screen.findByText('Zdjęcie gotowe do wysłania')
+    const revoke = URL.revokeObjectURL as ReturnType<typeof vi.fn>
+    revoke.mockClear()
+
+    unmount()
+
+    expect(revoke).toHaveBeenCalledWith('blob:stub')
+  })
 })
