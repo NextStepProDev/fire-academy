@@ -133,6 +133,19 @@ describe('CommentThread', () => {
   })
 
   /** A screenshot is a whole message on its own, so the button must not need words too. */
+  // The remove button unmounts with the preview; without this a keyboard user is dropped on <body>.
+  it('should hand focus back to the add-photo button when the picked photo is removed', async () => {
+    const adapter = stubAdapter([])
+    const { container } = renderThread(adapter)
+    const user = userEvent.setup()
+
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File([new ArrayBuffer(500_000)], 'g.jpg', { type: 'image/jpeg' }))
+    await user.click(await screen.findByRole('button', { name: 'Usuń wybrane zdjęcie' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /Dodaj zdjęcie/ })).toHaveFocus())
+  })
+
   it('should allow sending a photo with no text', async () => {
     const adapter = stubAdapter([])
     const { container } = renderThread(adapter)

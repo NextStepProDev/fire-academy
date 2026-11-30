@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
@@ -19,6 +19,10 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const addPhotoButtonRef = useRef<HTMLButtonElement>(null)
+  // The remove button unmounts together with the preview, which drops keyboard focus on <body>.
+  // Set only by that button: a send also clears the photo and must leave focus where it is.
+  const refocusAddPhotoRef = useRef(false)
   const listRef = useRef<HTMLUListElement>(null)
   // Whether the next change to the list should land on the newest message. True on open (a chat
   // reads from the bottom), true after my own send (otherwise the new bubble lands below the fold
@@ -57,6 +61,18 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
     },
     onError: (e: Error) => setError(e.message),
   })
+
+  // After the render that re-enables the add-photo button: focusing it while still disabled does nothing.
+  useEffect(() => {
+    if (photo || !refocusAddPhotoRef.current) return
+    refocusAddPhotoRef.current = false
+    addPhotoButtonRef.current?.focus()
+  }, [photo])
+
+  const removePhoto = () => {
+    refocusAddPhotoRef.current = true
+    clearPhoto()
+  }
 
   const clearPhoto = () => {
     setPhoto(null)
@@ -154,7 +170,7 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
             <p className="flex-1 text-xs text-surface-400">{t('comments.photoReady')}</p>
             <button
               type="button"
-              onClick={clearPhoto}
+              onClick={removePhoto}
               className="rounded p-1 text-surface-400 transition-colors hover:bg-surface-700 hover:text-surface-200"
               aria-label={t('comments.photoRemove')}
             >
@@ -177,6 +193,7 @@ export function CommentThread({ trainingId, adapter }: { trainingId: string; ada
               onChange={pickPhoto}
             />
             <Button
+              ref={addPhotoButtonRef}
               type="button"
               variant="secondary"
               size="sm"
