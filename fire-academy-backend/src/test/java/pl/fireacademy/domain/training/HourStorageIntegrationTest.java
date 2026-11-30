@@ -1,5 +1,6 @@
 package pl.fireacademy.domain.training;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,6 +35,7 @@ class HourStorageIntegrationTest extends BaseIntegrationTest {
     @Autowired private EventRepository events;
     @Autowired private EventTypeRepository eventTypes;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private EntityManager entityManager;
 
     private LocalTime column(String table, String column, UUID id) {
         return jdbc.queryForObject("SELECT " + column + " FROM " + table + " WHERE id = ?", LocalTime.class, id);
@@ -97,5 +99,22 @@ class HourStorageIntegrationTest extends BaseIntegrationTest {
         jdbc.update("UPDATE personal_trainings SET start_time = '07:15' WHERE id = ?", saved.getId());
 
         assertEquals(LocalTime.of(7, 15), trainings.findById(saved.getId()).orElseThrow().getStartTime());
+    }
+
+    /**
+     * A query parameter is bound the same way as the column. The field annotations fix the column
+     * only: a parameter compared with it (`t.startTime <= :hour`) stayed on the UTC-calendar binding,
+     * an hour apart on this JVM (Europe/Warsaw, as the test task pins it). The type-code registration
+     * in domain/training/package-info covers both.
+     */
+    @Test
+    void shouldCompareAnHourParameterWithTheColumnAsEntered() {
+        PersonalTraining saved = training();
+        String jpql = "SELECT COUNT(t) FROM PersonalTraining t WHERE t.id = :id AND t.startTime <= :hour";
+
+        assertEquals(1L, entityManager.createQuery(jpql, Long.class)
+            .setParameter("id", saved.getId()).setParameter("hour", LocalTime.of(18, 30)).getSingleResult());
+        assertEquals(0L, entityManager.createQuery(jpql, Long.class)
+            .setParameter("id", saved.getId()).setParameter("hour", LocalTime.of(17, 30)).getSingleResult());
     }
 }
