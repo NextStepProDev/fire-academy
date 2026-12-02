@@ -6,7 +6,7 @@
   "rateLimited": "Za dużo żądań w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.",
   "refreshUnavailable": "Nie udało się odświeżyć sesji. Nadal jest aktywna — spróbuj ponownie za chwilę.",
   "notFound": "Nie znaleziono",
-  "forbidden": "Brak dostępu",
+  "rejected": "Serwer odrzucił to połączenie, zanim cokolwiek sprawdził. To nie jest problem z Twoim kontem ani hasłem — odśwież stronę, a jeśli to się powtarza, skontaktuj się z nami.",
   "serviceUnavailable": "Usługa niedostępna. Spróbuj ponownie później.",
   "serviceUpdating": "Trwa aktualizacja serwisu. Odśwież stronę za chwilę.",
   "authServer": "Błąd serwera autoryzacji",

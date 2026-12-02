@@ -66,6 +66,12 @@ async function authFetch<T>(endpoint: string, body: unknown): Promise<T> {
     if (response.status >= 500) {
       throw fail(i18n.t('authServer', { ns: 'errors' }))
     }
+    // The application answers its own 403s with a message, so a bare one came from in front of it
+    // (CORS, a proxy, a firewall) before the password was even read. "Błąd autoryzacji (403)" sent
+    // people looking for a wrong password (found in Mocny Grzbiet, 02.12.2026: phone on the dev server).
+    if (response.status === 403) {
+      throw fail(i18n.t('rejected', { ns: 'errors' }))
+    }
     throw fail(i18n.t('authGeneric', { status: response.status, ns: 'errors' }))
   }
 
