@@ -9,13 +9,13 @@ import { loginUser } from './auth'
 describe('login refused in front of the application', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('says it is not about the account when the 403 carries no message', async () => {
+  it('says the server refused the connection when the 403 carries no message', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Invalid CORS request', { status: 403 }))
 
     const error = await loginUser({ email: 'anna@test.com', password: 'x' }).catch(e => e)
 
     expect(error.status).toBe(403)
-    expect(error.message).toContain('nie jest problem z Twoim kontem')
+    expect(error.message).toBe('Serwer odrzucił połączenie. Odśwież stronę i spróbuj ponownie — jeśli problem się powtórzy, skontaktuj się z nami.')
   })
 
   it('keeps the message the application gave its own 403', async () => {
