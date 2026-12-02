@@ -99,6 +99,17 @@ describe('fetchApi retries', () => {
   })
 })
 
+/** Same rule as the login: a 403 without the application's message was stopped in front of it. */
+describe('fetchApi bare 403', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shouldExplainA403TheApplicationDidNotWrite', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(403, null)))
+
+    await expect(fetchApi('/user/me/marketing', { method: 'PUT' })).rejects.toThrow('rejected')
+  })
+})
+
 describe('fetchApiBlob', () => {
   afterEach(() => vi.unstubAllGlobals())
 
