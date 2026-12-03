@@ -35,9 +35,11 @@ public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final Set<String> SUPPORTED_LANGUAGES = Set.of("pl");
-    // A format-valid BCrypt hash (cost 10) used solely for a dummy comparison
-    // when the account does not exist — it evens out the response time and blocks user enumeration.
-    private static final String DUMMY_PASSWORD_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+    // A format-valid BCrypt hash used solely for a dummy comparison when the account does not
+    // exist — it evens out the response time and blocks user enumeration. Its cost must equal
+    // SecurityConfig.BCRYPT_STRENGTH: at a lower cost an unknown address answers measurably faster
+    // than a real one, which gives the enumeration back (AuthServiceTest pins this).
+    static final String DUMMY_PASSWORD_HASH = "$2a$12$MA7ZGBD/8kjdUrZ/zk1d2e5IcsjUA83W0FCOK65UMf2Znb7EJk422";
     private static final Duration EMAIL_VERIFICATION_EXPIRATION = Duration.ofMinutes(15);
     private static final Duration PASSWORD_RESET_EXPIRATION = Duration.ofHours(1);
     private static final Duration RESEND_COOLDOWN = Duration.ofMinutes(1);
@@ -198,6 +200,14 @@ public class AuthService {
 
         if (!user.isEmailVerified()) {
             throw new IllegalStateException(msg.get("auth.email.not.verified"));
+        }
+
+        // Hashes made at a lower cost (before BCRYPT_STRENGTH was raised) are redone now, while the
+        // plain password is at hand — otherwise they would stay weak until the next password change.
+        // Only after every check above, so a refused login never rewrites the hash.
+        if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
+            user.setPasswordHash(passwordEncoder.encode(request.password()));
+            userRepository.save(user);
         }
 
         // Successful login - reset failed attempts

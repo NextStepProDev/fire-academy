@@ -36,6 +36,12 @@ import java.util.Map;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    // bcrypt cost: every +1 doubles the work per hash, for the server and for anyone cracking a stolen
+    // dump alike. 12 matches the other apps; it had been lowered to 10 to spare a 1 GB server's CPU.
+    // AuthService.DUMMY_PASSWORD_HASH must carry the same cost (AuthServiceTest), and older hashes
+    // are upgraded on the next successful login.
+    public static final int BCRYPT_STRENGTH = 12;
+
     private static final Locale POLISH = Locale.of("pl");
     // Local mapper for small error responses — independent of the application's Jackson configuration.
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -61,7 +67,7 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(10);
+        return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
     }
 
     @Bean

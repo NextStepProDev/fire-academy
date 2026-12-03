@@ -8,7 +8,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import pl.fireacademy.config.SecurityConfig;
 import pl.fireacademy.api.auth.AuthDtos.*;
 import pl.fireacademy.config.AdminEmailConfig;
 import pl.fireacademy.domain.auth.AuthToken;
@@ -694,5 +696,15 @@ class AuthServiceTest {
         Field idField = User.class.getDeclaredField("id");
         idField.setAccessible(true);
         idField.set(user, id);
+    }
+
+    @Test
+    void shouldKeepTheDummyHashAtTheSameCostAsRealPasswords() {
+        // A cheaper dummy comparison would make unknown addresses answer faster than real ones.
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(SecurityConfig.BCRYPT_STRENGTH);
+        String expectedPrefix = String.format("$2a$%02d$", SecurityConfig.BCRYPT_STRENGTH);
+
+        assertTrue(AuthService.DUMMY_PASSWORD_HASH.startsWith(expectedPrefix));
+        assertFalse(encoder.upgradeEncoding(AuthService.DUMMY_PASSWORD_HASH));
     }
 }
