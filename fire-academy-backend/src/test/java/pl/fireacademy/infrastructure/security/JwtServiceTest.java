@@ -130,6 +130,17 @@ class JwtServiceTest {
     }
 
     @Test
+    void shouldNeverIssueTheSameTokenTwice() {
+        // Two refreshes in the same second (two tabs, the grace window that exists for them) built
+        // byte-identical tokens: same claims, iat in whole seconds, no jti. Both got stored, so the
+        // next refresh found two rows for one hash.
+        String first = jwtService.generateRefreshToken(testUser);
+        String second = jwtService.generateRefreshToken(testUser);
+
+        assertNotEquals(first, second);
+    }
+
+    @Test
     void shouldGenerateUniqueSecureTokens() {
         String token1 = jwtService.generateSecureToken();
         String token2 = jwtService.generateSecureToken();

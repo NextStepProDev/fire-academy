@@ -3,6 +3,8 @@ package pl.fireacademy.api.auth;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.ResultActions;
 import pl.fireacademy.BaseIntegrationTest;
 import pl.fireacademy.domain.auth.AuthToken;
 import pl.fireacademy.domain.auth.AuthTokenRepository;
@@ -19,6 +21,9 @@ class AuthControllerIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private AuthTokenRepository authTokenRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void shouldRegisterNewUser() throws Exception {
@@ -218,6 +223,97 @@ class AuthControllerIntegrationTest extends BaseIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"refreshToken\":\"" + refreshToken + "\"}"))
             .andExpect(status().isNoContent());
+    }
+
+    /**
+     * Logging out deletes the row. Marking it used left it refreshable for the 30-second rotation
+     * grace window, so the session outlived the click on "log out" — and, with reuse detection, a
+     * stale tab refreshing after it would have ended every other session of that person.
+     */
+    @Test
+    void shouldRefuseARefreshTokenRightAfterLogout() throws Exception {
+        User user = verifiedUser("logout-grace@test.com");
+        String refreshToken = storedRefreshToken(user);
+        String otherSession = storedRefreshToken(user);
+
+        mockMvc.perform(post("/api/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"" + refreshToken + "\"}"))
+            .andExpect(status().isNoContent());
+
+        refresh(refreshToken).andExpect(status().isUnauthorized());
+        // Logging out one device is not a theft: the other device keeps its session.
+        refresh(otherSession).andExpect(status().isOk());
+    }
+
+    /**
+     * A rotated token presented again after the grace window is either a stolen copy or the owner
+     * coming back after the thief rotated it — every session of that person ends.
+     */
+    @Test
+    void shouldRevokeEverySessionWhenARotatedRefreshTokenIsReplayed() throws Exception {
+        User user = verifiedUser("reuse@test.com");
+        String rotated = storedRefreshToken(user);
+        String otherSession = storedRefreshToken(user);
+        refresh(rotated).andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE auth_tokens SET used_at = now() - interval '1 minute' WHERE token_hash = ?",
+            jwtService.hashToken(rotated));
+
+        refresh(rotated)
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+        refresh(otherSession).andExpect(status().isUnauthorized());
+        // Including the pair the first rotation issued: nothing of this person's survives.
+        assertEquals(0, jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM auth_tokens WHERE user_id = ? AND token_type = 'REFRESH_TOKEN'",
+            Integer.class, user.getId()));
+    }
+
+    /**
+     * Two tabs share one refresh token and race to rotate it; the loser comes in seconds later with
+     * the rotated one. Inside the grace window that is not reuse and must end nothing.
+     */
+    @Test
+    void shouldNotTreatAReplayInsideTheGraceWindowAsReuse() throws Exception {
+        User user = verifiedUser("grace-tabs@test.com");
+        String shared = storedRefreshToken(user);
+        String otherSession = storedRefreshToken(user);
+        refresh(shared).andExpect(status().isOk());
+
+        refresh(shared).andExpect(status().isOk());
+
+        refresh(otherSession).andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldKeepOtherSessionsWhenTheRefreshTokenIsMerelyUnknown() throws Exception {
+        User user = verifiedUser("unknown-token@test.com");
+        String otherSession = storedRefreshToken(user);
+
+        refresh(jwtService.generateRefreshToken(user)).andExpect(status().isUnauthorized());
+
+        refresh(otherSession).andExpect(status().isOk());
+    }
+
+    private User verifiedUser(String email) {
+        User user = new User(email, "Jan", "Kowalski", null);
+        user.setPasswordHash("hash");
+        user.markEmailVerified();
+        return userRepository.save(user);
+    }
+
+    private String storedRefreshToken(User user) {
+        String refreshToken = jwtService.generateRefreshToken(user);
+        authTokenRepository.save(new AuthToken(user, jwtService.hashToken(refreshToken), TokenType.REFRESH_TOKEN,
+            Instant.now().plusMillis(jwtService.getRefreshTokenExpirationMs())));
+        return refreshToken;
+    }
+
+    private ResultActions refresh(String refreshToken) throws Exception {
+        return mockMvc.perform(post("/api/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"refreshToken\":\"" + refreshToken + "\"}"));
     }
 
     @Test
