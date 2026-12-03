@@ -26,6 +26,11 @@
 #      report, like the machine being off or the cron entry being gone.
 
 set -euo pipefail
+# The dumps are every client's record and lie here unencrypted until rclone encrypts them on the
+# way out. Created under cron's default umask (022) they were readable by every account on the box.
+# Owner-only from the first byte; the chmod after mkdir below covers the directories, which also
+# shuts out the archive the alpine container writes with its own umask.
+umask 077
 
 DATE=$(date +%Y-%m-%d)
 DB_DIR="/backups/db"
@@ -94,6 +99,7 @@ on_failure() {
 trap 'on_failure $LINENO' ERR
 
 mkdir -p "$DB_DIR" "$FILES_DIR" "$(dirname "$FILES_STATE")"
+chmod 700 /backups "$DB_DIR" "$FILES_DIR"
 log "=== Backup start ==="
 
 if [ "$FILES_REFRESH_DAYS" -ge "$REMOTE_RETENTION_DAYS" ]; then

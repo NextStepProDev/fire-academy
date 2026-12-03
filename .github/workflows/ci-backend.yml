@@ -11,12 +11,15 @@ on:
       # the deployable jar travels between two jobs here: a broken download-artifact could merge
       # green without a single run.
       - .github/workflows/ci-backend.yml
+      # Read by BackupScriptPermissionsTest: the dumps on the server stay owner-only.
+      - fire-academy-hub/fire-academy-backup.sh
   pull_request:
     branches: [main]
     paths:
       - fire-academy-backend/**
       - VERSION
       - .github/workflows/ci-backend.yml
+      - fire-academy-hub/fire-academy-backup.sh
 
   # Re-scan what is already published. A build-time scan is only ever as fresh as the day it
   # ran: these three CRITICAL Tomcat advisories were published into Trivy's database AFTER
