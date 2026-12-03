@@ -43,13 +43,14 @@ public class UserService {
     private final PasswordPolicyValidator passwordPolicy;
     private final TrainingEnrollmentService trainingEnrollmentService;
     private final TrainingPhotoService trainingPhotoService;
+    private final PasswordAttempts passwordAttempts;
 
     public UserService(UserRepository userRepository, AuthTokenRepository authTokenRepository,
                        EnrollmentErasureService enrollmentErasureService, EnrollmentMailService enrollmentMailService,
                        PasswordEncoder passwordEncoder, MessageService msg, JwtAuthenticationFilter jwtAuthenticationFilter,
                        FileStorageService fileStorageService, AdminEmailConfig adminEmailConfig,
                        PasswordPolicyValidator passwordPolicy, TrainingEnrollmentService trainingEnrollmentService,
-                       TrainingPhotoService trainingPhotoService) {
+                       TrainingPhotoService trainingPhotoService, PasswordAttempts passwordAttempts) {
         this.userRepository = userRepository;
         this.authTokenRepository = authTokenRepository;
         this.enrollmentErasureService = enrollmentErasureService;
@@ -62,6 +63,7 @@ public class UserService {
         this.passwordPolicy = passwordPolicy;
         this.trainingEnrollmentService = trainingEnrollmentService;
         this.trainingPhotoService = trainingPhotoService;
+        this.passwordAttempts = passwordAttempts;
     }
 
     public UserDtos.UserResponse getMe(UUID userId) {
@@ -89,9 +91,7 @@ public class UserService {
         if (user.getPasswordHash() == null) {
             throw new IllegalStateException(msg.get("user.password.oauth"));
         }
-        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
-            throw new IllegalArgumentException(msg.get("user.password.invalid"));
-        }
+        requireCurrentPassword(user, request.currentPassword());
         passwordPolicy.validate(request.newPassword(), user.getEmail(), user.getFirstName(), user.getLastName());
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
@@ -111,9 +111,7 @@ public class UserService {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
         if (user.getPasswordHash() != null) {
-            if (request.password() == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-                throw new IllegalArgumentException(msg.get("user.password.invalid"));
-            }
+            requireCurrentPassword(user, request.password());
         }
         // We capture the data for the notification before deletion (after delete the entity is detached).
         String fullName = user.getFullName();
@@ -148,6 +146,33 @@ public class UserService {
         // freed-spot notifications — just delete the data.
         abandoned.forEach(this::eraseAndDeleteAccount);
         return abandoned.size();
+    }
+
+    /**
+     * The same lockout as login (5 wrong → 15 minutes): refused while locked, counted when wrong,
+     * reset when right. Without it these endpoints were an unlimited password oracle for anyone
+     * holding a stolen access token. The count is written by {@link PasswordAttempts} in its own
+     * transaction — see there.
+     *
+     * <p>The lock is reported before the password is checked, the reverse of login. Login checks
+     * first so the lockout notice cannot reveal that an address has an account; here the caller is
+     * already signed in as this account, so there is nothing left to reveal.
+     */
+    private void requireCurrentPassword(User user, @org.jspecify.annotations.Nullable String password) {
+        if (user.isAccountLocked()) {
+            throw new IllegalStateException(msg.get("auth.login.locked", user.getRemainingLockoutMinutes()));
+        }
+        if (password == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
+            User counted = passwordAttempts.recordFailure(user.getId());
+            if (counted.isAccountLocked()) {
+                throw new IllegalStateException(msg.get("auth.login.locked", counted.getRemainingLockoutMinutes()));
+            }
+            throw new IllegalArgumentException(msg.get("user.password.invalid"));
+        }
+        if (user.getFailedLoginAttempts() > 0) {
+            user.resetFailedLoginAttempts();
+            userRepository.save(user);
+        }
     }
 
     // The shared "tail" of account deletion: anonymizing/freeing enrollments (GDPR), deleting the avatar,

@@ -678,8 +678,8 @@ class AuthServiceTest {
 
         authService.logout("refresh");
 
-        assertTrue(storedToken.isUsed());
-        verify(authTokenRepository).save(storedToken);
+        // Deleted, not marked used: a used token stays refreshable for the rotation grace window.
+        verify(authTokenRepository).delete(storedToken);
     }
 
     @Test

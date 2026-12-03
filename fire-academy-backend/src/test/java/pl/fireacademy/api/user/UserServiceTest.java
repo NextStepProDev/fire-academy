@@ -41,6 +41,7 @@ class UserServiceTest {
     @Mock private TrainingEnrollmentService trainingEnrollmentService;
     @Mock private pl.fireacademy.api.trainingcalendar.TrainingPhotoService trainingPhotoService;
 
+    @Mock private PasswordAttempts passwordAttempts;
     @InjectMocks private UserService service;
 
     private User user;
@@ -134,6 +135,7 @@ class UserServiceTest {
     void shouldThrowWhenCurrentPasswordInvalid() {
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        when(passwordAttempts.recordFailure(userId)).thenReturn(user);
         when(msg.get("user.password.invalid")).thenReturn("Nieprawidłowe hasło");
 
         assertThrows(IllegalArgumentException.class,
@@ -206,6 +208,7 @@ class UserServiceTest {
     void shouldThrowWhenDeletePasswordInvalid() {
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        when(passwordAttempts.recordFailure(userId)).thenReturn(user);
         when(msg.get("user.password.invalid")).thenReturn("Nieprawidłowe hasło");
 
         assertThrows(IllegalArgumentException.class,
@@ -215,10 +218,64 @@ class UserServiceTest {
     @Test
     void shouldThrowWhenDeleteWithNullPasswordForPasswordUser() {
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordAttempts.recordFailure(userId)).thenReturn(user);
         when(msg.get("user.password.invalid")).thenReturn("Nieprawidłowe hasło");
 
         assertThrows(IllegalArgumentException.class,
             () -> service.deleteMe(userId, new DeleteAccountRequest(null)));
+    }
+
+    // A stolen access token used to be an unlimited password oracle: change-password and delete-account
+    // compared the current password with no count kept. They now share the login lockout.
+
+    @Test
+    void shouldCountAWrongCurrentPasswordTowardsTheLockout() {
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        when(passwordAttempts.recordFailure(userId)).thenReturn(user);
+        when(msg.get("user.password.invalid")).thenReturn("Nieprawidłowe hasło");
+
+        assertThrows(IllegalArgumentException.class,
+            () -> service.changePassword(userId, new ChangePasswordRequest("wrong", "new12345")));
+        verify(passwordAttempts).recordFailure(userId);
+    }
+
+    @Test
+    void shouldCountAWrongPasswordOnAccountDeletionToo() {
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        when(passwordAttempts.recordFailure(userId)).thenReturn(user);
+        when(msg.get("user.password.invalid")).thenReturn("Nieprawidłowe hasło");
+
+        assertThrows(IllegalArgumentException.class,
+            () -> service.deleteMe(userId, new DeleteAccountRequest("wrong")));
+        verify(passwordAttempts).recordFailure(userId);
+        verify(userRepository, never()).deleteById(any());
+    }
+
+    @Test
+    void shouldReportTheLockWhenTheFailureJustCountedLocksTheAccount() {
+        User counted = new User("jan@test.com", "Jan", "Kowalski", "123456789");
+        for (int i = 0; i < 5; i++) counted.incrementFailedLoginAttempts();
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        when(passwordAttempts.recordFailure(userId)).thenReturn(counted);
+        when(msg.get(eq("auth.login.locked"), any())).thenReturn("Konto zablokowane");
+
+        assertThrows(IllegalStateException.class,
+            () -> service.changePassword(userId, new ChangePasswordRequest("wrong", "new12345")));
+    }
+
+    @Test
+    void shouldRefuseThePasswordChangeWhileTheAccountIsLockedWithoutCheckingThePassword() {
+        for (int i = 0; i < 5; i++) user.incrementFailedLoginAttempts();
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(msg.get(eq("auth.login.locked"), any())).thenReturn("Konto zablokowane");
+
+        assertThrows(IllegalStateException.class,
+            () -> service.changePassword(userId, new ChangePasswordRequest("encoded-password", "new12345")));
+        verify(passwordEncoder, never()).matches(any(), any());
+        verify(passwordAttempts, never()).recordFailure(any());
     }
 
     @Test
