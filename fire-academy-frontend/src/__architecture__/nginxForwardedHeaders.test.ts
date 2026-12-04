@@ -34,7 +34,7 @@ describe('nginx forwarded headers', () => {
     // A glob that matches nothing would make every assertion below pass while checking nothing —
     // the same trap the date-input gate guards against.
     expect(config).toBeDefined()
-    expect(config).toContain('proxy_pass http://backend:8081')
+    expect(config).toContain('proxy_pass http://fa_backend')
   })
 
   it('shouldSetEveryForwardedHeaderItselfInEveryBlockThatProxiesToTheBackend', () => {
@@ -48,6 +48,26 @@ describe('nginx forwarded headers', () => {
 
     const offenders = proxying
       .filter(b => REQUIRED.some(h => !b.body.includes(`proxy_set_header ${h} `)))
+      .map(b => b.name)
+
+    expect(offenders).toEqual([])
+  })
+
+  it('shouldProxyToTheBackendOnlyThroughTheKeptAliveUpstream', () => {
+    // Without it every proxied request opened a new connection that nginx closed itself, holding a
+    // local port in TIME_WAIT for 60 s: ~470 req/s to the backend, then 502 "Address not available"
+    // (measured 2026-12-04 on the climbing project's identical setup with its real backend image).
+    const directives = config.split('\n').filter(line => !/^\s*#/.test(line)).join('\n')
+    expect(directives).toMatch(/upstream\s+fa_backend\s*\{[^}]*\bkeepalive\s+\d+;[^}]*\bkeepalive_timeout\s+[1-4]s;/)
+
+    const proxying = locationBlocks(directives).filter(b => b.body.includes('proxy_pass'))
+    const offenders = proxying
+      .filter(
+        b =>
+          !/proxy_pass\s+http:\/\/fa_backend[/;]/.test(b.body) ||
+          !b.body.includes('proxy_http_version 1.1;') ||
+          !b.body.includes('proxy_set_header Connection "";'),
+      )
       .map(b => b.name)
 
     expect(offenders).toEqual([])
