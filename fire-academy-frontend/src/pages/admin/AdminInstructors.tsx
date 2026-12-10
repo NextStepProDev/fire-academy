@@ -153,20 +153,20 @@ export function AdminInstructors() {
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('kadra.firstName')}</label>
-              <input value={form.firstName} onChange={e => setForm(f => ({ ...f, firstName: e.target.value }))} className={inputClass} />
+              <label htmlFor="instructor-first-name" className="block text-sm font-medium text-surface-300 mb-1">{t('kadra.firstName')}</label>
+              <input id="instructor-first-name" value={form.firstName} onChange={e => setForm(f => ({ ...f, firstName: e.target.value }))} className={inputClass} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('kadra.lastName')}</label>
-              <input value={form.lastName} onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={inputClass} />
+              <label htmlFor="instructor-last-name" className="block text-sm font-medium text-surface-300 mb-1">{t('kadra.lastName')}</label>
+              <input id="instructor-last-name" value={form.lastName} onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={inputClass} />
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('kadra.bio')}</label>
-            <textarea value={form.bio} onChange={e => setForm(f => ({ ...f, bio: e.target.value }))} rows={16} className={textareaClass} />
+            <label htmlFor="instructor-bio" className="block text-sm font-medium text-surface-300 mb-1">{t('kadra.bio')}</label>
+            <textarea id="instructor-bio" value={form.bio} onChange={e => setForm(f => ({ ...f, bio: e.target.value }))} rows={16} className={textareaClass} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-2">{t('kadra.categories')}</label>
+            <span className="block text-sm font-medium text-surface-300 mb-2">{t('kadra.categories')}</span>
             <div className="flex gap-3">
               {ALL_CATEGORIES.map(({ key, labelKey }) => (
                 <label key={key} className="flex items-center gap-2 cursor-pointer">

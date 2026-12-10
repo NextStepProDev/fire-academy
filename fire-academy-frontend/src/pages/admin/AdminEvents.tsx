@@ -257,8 +257,9 @@ function EventCard({
       <Modal isOpen={isAdding} onClose={() => setIsAdding(false)} title={t('actions.addEnrollment')}>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('enrollments.selectUser')}</label>
+            <label htmlFor="event-select-user" className="block text-sm font-medium text-surface-300 mb-1">{t('enrollments.selectUser')}</label>
             <input
+              id="event-select-user"
               value={userSearch}
               onChange={e => setUserSearch(e.target.value)}
               placeholder={t('enrollments.searchUserPlaceholder')}
@@ -288,10 +289,10 @@ function EventCard({
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">
+            <label htmlFor="event-note" className="block text-sm font-medium text-surface-300 mb-1">
               {t('enrollments.note')} <span className="text-surface-500 font-normal">({t('enrollments.optional')})</span>
             </label>
-            <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} maxLength={2000} className={textareaClassFixed} />
+            <textarea id="event-note" value={note} onChange={e => setNote(e.target.value)} rows={3} maxLength={2000} className={textareaClassFixed} />
           </div>
           {addError && (
             <p role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300">{addError}</p>
@@ -524,8 +525,9 @@ export function AdminEvents({ category }: AdminEventsProps) {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.eventType')}</label>
+            <label htmlFor="event-type-choice" className="block text-sm font-medium text-surface-300 mb-1">{t('events.eventType')}</label>
             <input
+              id="event-type-choice"
               list={`event-types-${category}`}
               value={form.eventTypeName}
               onChange={e => setForm(f => ({ ...f, eventTypeName: e.target.value }))}
@@ -538,18 +540,18 @@ export function AdminEvents({ category }: AdminEventsProps) {
           </div>
           {(form.eventTypeName && !eventTypes?.find(et => et.name === form.eventTypeName)) && (
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.description')}</label>
-              <textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={12} className={textareaClass} />
+              <label htmlFor="event-description" className="block text-sm font-medium text-surface-300 mb-1">{t('events.description')}</label>
+              <textarea id="event-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={12} className={textareaClass} />
             </div>
           )}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.startDate')}</label>
-              <DateInput value={form.startDate} min={todayIso()} onChange={startDate => setForm(f => ({ ...f, startDate }))} className={inputClass} />
+              <label htmlFor="event-start-date" className="block text-sm font-medium text-surface-300 mb-1">{t('events.startDate')}</label>
+              <DateInput id="event-start-date" value={form.startDate} min={todayIso()} onChange={startDate => setForm(f => ({ ...f, startDate }))} className={inputClass} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.endDate')}</label>
-              <DateInput value={form.endDate} min={form.startDate || undefined} onChange={endDate => setForm(f => ({ ...f, endDate }))} className={inputClass} />
+              <label htmlFor="event-end-date" className="block text-sm font-medium text-surface-300 mb-1">{t('events.endDate')}</label>
+              <DateInput id="event-end-date" value={form.endDate} min={form.startDate || undefined} onChange={endDate => setForm(f => ({ ...f, endDate }))} className={inputClass} />
             </div>
           </div>
           {/* Wheels, not <input type="time"> (no picker for a mouse in Safari); both hours optional. */}
@@ -560,17 +562,17 @@ export function AdminEvents({ category }: AdminEventsProps) {
               onChange={endTime => setForm(f => ({ ...f, endTime }))} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.location')}</label>
-            <input value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} className={inputClass} />
+            <label htmlFor="event-location" className="block text-sm font-medium text-surface-300 mb-1">{t('events.location')}</label>
+            <input id="event-location" value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} className={inputClass} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.price')}</label>
-              <input type="number" step="0.01" value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} className={inputClass} />
+              <label htmlFor="event-price" className="block text-sm font-medium text-surface-300 mb-1">{t('events.price')}</label>
+              <input id="event-price" type="number" step="0.01" value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} className={inputClass} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('events.maxParticipants')}</label>
-              <input type="number" value={form.maxParticipants} onChange={e => setForm(f => ({ ...f, maxParticipants: e.target.value }))} className={inputClass} />
+              <label htmlFor="event-max-participants" className="block text-sm font-medium text-surface-300 mb-1">{t('events.maxParticipants')}</label>
+              <input id="event-max-participants" type="number" value={form.maxParticipants} onChange={e => setForm(f => ({ ...f, maxParticipants: e.target.value }))} className={inputClass} />
             </div>
           </div>
           {saveError && (

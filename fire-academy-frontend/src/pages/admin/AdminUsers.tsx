@@ -413,8 +413,9 @@ export function AdminUsers() {
             ))}
           </fieldset>
           <div>
-            <label className="block text-sm text-surface-300 mb-1">{t('users.emailSubject')}</label>
+            <label htmlFor="admin-email-subject" className="block text-sm text-surface-300 mb-1">{t('users.emailSubject')}</label>
             <input
+              id="admin-email-subject"
               type="text"
               value={subject}
               maxLength={200}
@@ -424,8 +425,9 @@ export function AdminUsers() {
             />
           </div>
           <div>
-            <label className="block text-sm text-surface-300 mb-1">{t('users.emailMessage')}</label>
+            <label htmlFor="admin-email-message" className="block text-sm text-surface-300 mb-1">{t('users.emailMessage')}</label>
             <textarea
+              id="admin-email-message"
               value={message}
               maxLength={10000}
               required

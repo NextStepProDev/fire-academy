@@ -189,16 +189,16 @@ export function AdminCancelledSessions() {
         <div className="space-y-4">
           <p className="text-sm text-surface-400">{t('cancelledSessions.cancelInstructorHint')}</p>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('cancelledSessions.instructor')}</label>
-            <select value={cancelInstructorId} onChange={e => setCancelInstructorId(e.target.value)} className={inputClass}>
+            <label htmlFor="cancelled-instructor" className="block text-sm font-medium text-surface-300 mb-1">{t('cancelledSessions.instructor')}</label>
+            <select id="cancelled-instructor" value={cancelInstructorId} onChange={e => setCancelInstructorId(e.target.value)} className={inputClass}>
               <option value="">{t('cancelledSessions.selectInstructor')}</option>
               {trainingInstructors.map(i => <option key={i.id} value={i.id}>{i.firstName} {i.lastName}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('cancelledSessions.cancelInstructorDate')}</label>
+            <label htmlFor="cancelled-instructor-date" className="block text-sm font-medium text-surface-300 mb-1">{t('cancelledSessions.cancelInstructorDate')}</label>
             {/* Past dates allowed — a historical day that didn't take place still refunds paid subscribers. */}
-            <DateInput value={cancelDate} onChange={setCancelDate} className={clsx(inputClass, !cancelDate && 'text-surface-500')} />
+            <DateInput id="cancelled-instructor-date" value={cancelDate} onChange={setCancelDate} className={clsx(inputClass, !cancelDate && 'text-surface-500')} />
             <p className="text-xs text-surface-500 mt-1">{t('cancelledSessions.cancelInstructorPastHint')}</p>
           </div>
           <div className="flex justify-end gap-3">
