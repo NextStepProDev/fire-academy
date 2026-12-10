@@ -171,12 +171,12 @@ export function AdminEventTypes({ category }: AdminEventTypesProps) {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('eventTypes.name')}</label>
-            <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className={inputClass} />
+            <label htmlFor="event-type-name" className="block text-sm font-medium text-surface-300 mb-1">{t('eventTypes.name')}</label>
+            <input id="event-type-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className={inputClass} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('eventTypes.description')}</label>
-            <textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={12} className={textareaClass} />
+            <label htmlFor="event-type-description" className="block text-sm font-medium text-surface-300 mb-1">{t('eventTypes.description')}</label>
+            <textarea id="event-type-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={12} className={textareaClass} />
           </div>
           {saveError && (
             <p role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300">{saveError}</p>

@@ -362,7 +362,7 @@ function SlotRow({ slot, month, hasNote, onEdit, onDelete }: {
       <Modal isOpen={isAdding} onClose={() => setIsAdding(false)} title={t('trainingSlots.addParticipant')}>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.participantSearch')}</label>
+            <label htmlFor="slot-participant-search" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.participantSearch')}</label>
             {addForm.selectedUser ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2 bg-surface-800 border border-surface-700 rounded-lg">
                 <span className="text-surface-100 text-sm truncate">
@@ -376,6 +376,7 @@ function SlotRow({ slot, month, hasNote, onEdit, onDelete }: {
             ) : (
               <>
                 <input
+                  id="slot-participant-search"
                   type="text"
                   value={addForm.query}
                   onChange={e => setAddForm(f => ({ ...f, query: e.target.value }))}
@@ -406,16 +407,16 @@ function SlotRow({ slot, month, hasNote, onEdit, onDelete }: {
             <p className="text-xs text-surface-500 mt-1">{t('trainingSlots.emailHint')}</p>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.startMonth')}</label>
+            <span className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.startMonth')}</span>
             <p className="px-3 py-2 bg-surface-800 border border-surface-700 rounded-lg text-surface-100 capitalize">{formatMonth(month)}</p>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.startDay')}</label>
-            <DateInput min={`${month}-01`} max={monthLastDay} value={addForm.startDate} onChange={startDate => setAddForm(f => ({ ...f, startDate }))} className={inputClass} />
+            <label htmlFor="slot-start-day" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.startDay')}</label>
+            <DateInput id="slot-start-day" min={`${month}-01`} max={monthLastDay} value={addForm.startDate} onChange={startDate => setAddForm(f => ({ ...f, startDate }))} className={inputClass} />
             <p className="mt-1 text-xs text-surface-500">{t('trainingSlots.startDayHint')}</p>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.duration')}</label>
+            <span className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.duration')}</span>
             <div className="space-y-2">
               <label className="flex items-center gap-2 text-surface-200 text-sm">
                 <input type="radio" checked={addForm.mode === 'indefinite'} onChange={() => setAddForm(f => ({ ...f, mode: 'indefinite' }))} />
@@ -446,8 +447,8 @@ function SlotRow({ slot, month, hasNote, onEdit, onDelete }: {
         confirmLabel={t('trainingSlots.removeParticipant')}
         danger
       >
-        <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.removeDateLabel')}</label>
-        <DateInput max={todayIso()} value={removeDate} onChange={setRemoveDate} className={inputClass} />
+        <label htmlFor="slot-remove-date" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.removeDateLabel')}</label>
+        <DateInput id="slot-remove-date" max={todayIso()} value={removeDate} onChange={setRemoveDate} className={inputClass} />
         <p className="mt-2 text-xs text-surface-500">{t('trainingSlots.removeDateHint')}</p>
       </ConfirmDialog>
 
@@ -455,8 +456,8 @@ function SlotRow({ slot, month, hasNote, onEdit, onDelete }: {
         <div className="space-y-4">
           <p className="text-sm text-surface-400">{t('trainingSlots.deactivateHint')}</p>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.deactivateFrom')}</label>
-            <DateInput min={todayIso()} value={deactivateDate} onChange={setDeactivateDate} className={inputClass} />
+            <label htmlFor="slot-deactivate-from" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.deactivateFrom')}</label>
+            <DateInput id="slot-deactivate-from" min={todayIso()} value={deactivateDate} onChange={setDeactivateDate} className={inputClass} />
           </div>
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => setIsDeactivating(false)}>{t('actions.cancel')}</Button>
@@ -728,22 +729,22 @@ export function AdminTrainingSlots() {
       <Modal isOpen={!!editItem} onClose={closeForm} title={t('trainingSlots.editTitle')}>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.eventType')}</label>
-            <select value={form.eventTypeId} onChange={e => setForm(f => ({ ...f, eventTypeId: e.target.value }))} className={fieldClass(showEditErrors && !form.eventTypeId)}>
+            <label htmlFor="slot-event-type" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.eventType')}</label>
+            <select id="slot-event-type" value={form.eventTypeId} onChange={e => setForm(f => ({ ...f, eventTypeId: e.target.value }))} className={fieldClass(showEditErrors && !form.eventTypeId)}>
               <option value="">{t('trainingSlots.selectEventType')}</option>
               {eventTypes?.map(et => <option key={et.id} value={et.id}>{et.name}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.instructor')}</label>
-            <select value={form.instructorId} onChange={e => setForm(f => ({ ...f, instructorId: e.target.value }))} className={inputClass}>
+            <label htmlFor="slot-instructor" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.instructor')}</label>
+            <select id="slot-instructor" value={form.instructorId} onChange={e => setForm(f => ({ ...f, instructorId: e.target.value }))} className={inputClass}>
               <option value="">{t('trainingSlots.noInstructor')}</option>
               {trainingInstructors.map(i => <option key={i.id} value={i.id}>{i.firstName} {i.lastName}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.dayOfWeek')}</label>
-            <select value={form.dayOfWeek} onChange={e => setForm(f => ({ ...f, dayOfWeek: Number(e.target.value) }))} className={inputClass}>
+            <label htmlFor="slot-day-of-week" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.dayOfWeek')}</label>
+            <select id="slot-day-of-week" value={form.dayOfWeek} onChange={e => setForm(f => ({ ...f, dayOfWeek: Number(e.target.value) }))} className={inputClass}>
               {DAYS.map(d => <option key={d} value={d}>{t(`days.${d}`)}</option>)}
             </select>
           </div>
@@ -757,12 +758,12 @@ export function AdminTrainingSlots() {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.maxParticipants')}</label>
-              <input type="number" min={1} value={form.maxParticipants} onChange={e => setForm(f => ({ ...f, maxParticipants: e.target.value }))} className={fieldClass(showEditErrors && !(Number(form.maxParticipants) > 0))} />
+              <label htmlFor="slot-max-participants" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.maxParticipants')}</label>
+              <input id="slot-max-participants" type="number" min={1} value={form.maxParticipants} onChange={e => setForm(f => ({ ...f, maxParticipants: e.target.value }))} className={fieldClass(showEditErrors && !(Number(form.maxParticipants) > 0))} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.price')}</label>
-              <input type="number" step="0.01" min={0} value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} className={inputClass} />
+              <label htmlFor="slot-price" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.price')}</label>
+              <input id="slot-price" type="number" step="0.01" min={0} value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} className={inputClass} />
             </div>
           </div>
           <div className="flex justify-end gap-3">
@@ -776,15 +777,15 @@ export function AdminTrainingSlots() {
       <Modal isOpen={isCreating} onClose={closeForm} title={t('trainingSlots.createTitle')}>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.eventType')}</label>
-            <select value={createForm.eventTypeId} onChange={e => setCreateForm(f => ({ ...f, eventTypeId: e.target.value }))} className={fieldClass(showCreateErrors && !createForm.eventTypeId)}>
+            <label htmlFor="slot-create-event-type" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.eventType')}</label>
+            <select id="slot-create-event-type" value={createForm.eventTypeId} onChange={e => setCreateForm(f => ({ ...f, eventTypeId: e.target.value }))} className={fieldClass(showCreateErrors && !createForm.eventTypeId)}>
               <option value="">{t('trainingSlots.selectEventType')}</option>
               {eventTypes?.map(et => <option key={et.id} value={et.id}>{et.name}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.instructor')}</label>
-            <select value={createForm.instructorId} onChange={e => setCreateForm(f => ({ ...f, instructorId: e.target.value }))} className={inputClass}>
+            <label htmlFor="slot-create-instructor" className="block text-sm font-medium text-surface-300 mb-1">{t('trainingSlots.instructor')}</label>
+            <select id="slot-create-instructor" value={createForm.instructorId} onChange={e => setCreateForm(f => ({ ...f, instructorId: e.target.value }))} className={inputClass}>
               <option value="">{t('trainingSlots.noInstructor')}</option>
               {trainingInstructors.map(i => <option key={i.id} value={i.id}>{i.firstName} {i.lastName}</option>)}
             </select>
@@ -812,12 +813,12 @@ export function AdminTrainingSlots() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-surface-400 mb-1">{t('trainingSlots.maxParticipants')}</label>
-                    <input type="number" min={1} value={r.maxParticipants} onChange={e => updateRow(i, { maxParticipants: e.target.value })} className={fieldClass(showCreateErrors && !(Number(r.maxParticipants) > 0))} />
+                    <label htmlFor={`slot-row-${i}-max-participants`} className="block text-xs text-surface-400 mb-1">{t('trainingSlots.maxParticipants')}</label>
+                    <input id={`slot-row-${i}-max-participants`} type="number" min={1} value={r.maxParticipants} onChange={e => updateRow(i, { maxParticipants: e.target.value })} className={fieldClass(showCreateErrors && !(Number(r.maxParticipants) > 0))} />
                   </div>
                   <div>
-                    <label className="block text-xs text-surface-400 mb-1">{t('trainingSlots.price')}</label>
-                    <input type="number" step="0.01" min={0} value={r.price} onChange={e => updateRow(i, { price: e.target.value })} className={inputClass} />
+                    <label htmlFor={`slot-row-${i}-price`} className="block text-xs text-surface-400 mb-1">{t('trainingSlots.price')}</label>
+                    <input id={`slot-row-${i}-price`} type="number" step="0.01" min={0} value={r.price} onChange={e => updateRow(i, { price: e.target.value })} className={inputClass} />
                   </div>
                 </div>
               </div>

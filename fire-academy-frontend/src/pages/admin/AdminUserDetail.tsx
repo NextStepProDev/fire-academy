@@ -388,8 +388,9 @@ export function AdminUserDetail({ userId, onBack }: { userId: string; onBack: ()
       <Modal isOpen={addOpen} onClose={() => setAddOpen(false)} title={t('users.detail.addToEvent')}>
         <form onSubmit={(e: FormEvent) => { e.preventDefault(); addMutation.mutate() }} className="space-y-4">
           <div>
-            <label className="block text-sm text-surface-300 mb-1">{t('users.detail.event')}</label>
+            <label htmlFor="user-detail-event" className="block text-sm text-surface-300 mb-1">{t('users.detail.event')}</label>
             <select
+              id="user-detail-event"
               value={selectedEventId}
               required
               onChange={e => setSelectedEventId(e.target.value)}
@@ -407,8 +408,9 @@ export function AdminUserDetail({ userId, onBack }: { userId: string; onBack: ()
             )}
           </div>
           <div>
-            <label className="block text-sm text-surface-300 mb-1">{t('users.detail.note')}</label>
+            <label htmlFor="user-detail-note" className="block text-sm text-surface-300 mb-1">{t('users.detail.note')}</label>
             <textarea
+              id="user-detail-note"
               value={note}
               rows={3}
               onChange={e => setNote(e.target.value)}

@@ -464,8 +464,8 @@ export function AdminTrainingParticipants({ onOpenUser }: { onOpenUser: (userId:
         confirmLabel={t('participants.removeAll')}
         danger
       >
-        <label className="block text-sm font-medium text-surface-300 mb-1">{t('participants.removeAllDateLabel')}</label>
-        <DateInput max={todayIso()} value={removeAllDate} onChange={setRemoveAllDate} className={selectClass} />
+        <label htmlFor="participants-remove-all-date" className="block text-sm font-medium text-surface-300 mb-1">{t('participants.removeAllDateLabel')}</label>
+        <DateInput id="participants-remove-all-date" max={todayIso()} value={removeAllDate} onChange={setRemoveAllDate} className={selectClass} />
         <p className="mt-2 text-xs text-surface-500">{t('participants.removeAllDateHint')}</p>
       </ConfirmDialog>
     </div>
