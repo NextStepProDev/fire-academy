@@ -121,6 +121,48 @@ class TrainingPhotoCleanupIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
+     * A photo WITH a caption is the case that used to break deletion outright. {@code purgeForUser}
+     * keeps such a row (only the photo is cleared), so it stayed managed while still pointing at its
+     * author — and removing that author in the same transaction failed the flush with
+     * {@code TransientPropertyValueException}. The account stayed, the request came back as an error.
+     */
+    @Test
+    void shouldDeleteTheAccountByAdminWhenThePersonSentAPhotoWithACaption() throws Exception {
+        String admin = adminToken();
+        String client = flagAthlete("cleanup-caption-admin@fireacademy.test");
+        UUID clientId = userRepository.findByEmail("cleanup-caption-admin@fireacademy.test").orElseThrow().getId();
+        String filename = filenameOf(upload(client, planTraining(admin, clientId), "Zegarek po biegu"));
+
+        mockMvc.perform(delete("/api/admin/users/" + clientId + "?notify=false")
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk());
+
+        assertTrue(userRepository.findById(clientId).isEmpty());
+        assertFalse(onDisk(filename));
+    }
+
+    /** Same failure through the other door: the person deleting their own account in settings. */
+    @Test
+    void shouldDeleteOwnAccountWhenThePersonSentAPhotoWithACaption() throws Exception {
+        String admin = adminToken();
+        String client = flagAthlete("cleanup-caption-self@fireacademy.test");
+        User user = userRepository.findByEmail("cleanup-caption-self@fireacademy.test").orElseThrow();
+        // No password on the account (as after Google sign-in), so the request needs none
+        user.setPasswordHash(null);
+        userRepository.save(user);
+        String filename = filenameOf(upload(client, planTraining(admin, user.getId()), "Zegarek po biegu"));
+
+        mockMvc.perform(delete("/api/user/me")
+                        .header("Authorization", "Bearer " + client)
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNoContent());
+
+        assertTrue(userRepository.findById(user.getId()).isEmpty());
+        assertFalse(onDisk(filename));
+    }
+
+    /**
      * The other half of {@code purgeForUser}, and the easy one to miss: a photo the coach wrote in
      * a client's thread. Deleting the coach's account only sets {@code author_id} to NULL through
      * the cascade, so without the OR branch in the query the file would outlive its author with

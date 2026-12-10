@@ -1,5 +1,6 @@
 package pl.fireacademy.api.trainingcalendar;
 
+import jakarta.persistence.EntityManager;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,17 +83,20 @@ public class TrainingPhotoService {
     private final UserRepository userRepository;
     private final FileStorageService storage;
     private final MessageService msg;
+    private final EntityManager entityManager;
 
     public TrainingPhotoService(TrainingCommentRepository commentRepository,
                                 TrainingAccessService access,
                                 UserRepository userRepository,
                                 FileStorageService storage,
-                                MessageService msg) {
+                                MessageService msg,
+                                EntityManager entityManager) {
         this.commentRepository = commentRepository;
         this.access = access;
         this.userRepository = userRepository;
         this.storage = storage;
         this.msg = msg;
+        this.entityManager = entityManager;
     }
 
     /**
@@ -215,10 +219,19 @@ public class TrainingPhotoService {
      * and reads as "Konto usunięte". Unlinking the file without clearing {@code photo_filename}
      * would leave those rows pointing at nothing, and the other side would be looking at a broken
      * frame for as long as the comment exists.
+     * <p>
+     * The comments end up detached from the persistence context. Callers delete the account in the
+     * same transaction, and a captioned comment survives this method still pointing at that account
+     * (as author, or through its training) — left managed, it fails the flush of the delete with
+     * {@code TransientPropertyValueException} and the account cannot be removed at all. The database
+     * cascade, not Hibernate, decides what happens to those rows next.
      */
     @Transactional
     public void purgeForUser(UUID userId) {
-        detachAll(commentRepository.findPhotosForUser(userId));
+        List<TrainingComment> comments = commentRepository.findPhotosForUser(userId);
+        detachAll(comments);
+        entityManager.flush();
+        comments.forEach(entityManager::detach);
     }
 
     /** Clears the photo off each comment — row and all, when the photo was the whole message. */
