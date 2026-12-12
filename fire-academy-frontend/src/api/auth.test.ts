@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { loginUser } from './auth'
+import { fixOrphans } from '../utils/typography'
 
 /**
  * A 403 the application did not write (no message: CORS, a proxy, a firewall) stops the login before
@@ -15,7 +16,8 @@ describe('login refused in front of the application', () => {
     const error = await loginUser({ email: 'anna@test.com', password: 'x' }).catch(e => e)
 
     expect(error.status).toBe(403)
-    expect(error.message).toBe('Serwer odrzucił połączenie. Odśwież stronę i spróbuj ponownie — jeśli problem się powtórzy, skontaktuj się z nami.')
+    // Translations come out with Polish typography (no-break space after one-letter words).
+    expect(error.message).toBe(fixOrphans('Serwer odrzucił połączenie. Odśwież stronę i spróbuj ponownie — jeśli problem się powtórzy, skontaktuj się z nami.'))
   })
 
   it('keeps the message the application gave its own 403', async () => {
