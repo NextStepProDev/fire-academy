@@ -104,6 +104,16 @@ else
   else
     pass "search crawler (Googlebot) gets the SPA, no meta-refresh loop"
   fi
+
+  # 3c. The shell served for detail pages must not name a canonical: <Seo> sets the right one, and
+  # a canonical in the shell (it once carried the home page's) makes every instructor and event
+  # page claim to be a copy of the home page. Here-string, not `echo | grep -q`: under pipefail an
+  # early-exiting grep can SIGPIPE the echo and flip the result.
+  if grep -q ' rel="canonical"' <<<"$G_BODY"; then
+    fail "the SPA shell carries a canonical — every page without its own file would claim it"
+  else
+    pass "the SPA shell names no canonical"
+  fi
 fi
 
 # 4. CSP lets the exercise-video library load -------------------------------

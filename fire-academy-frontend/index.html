@@ -14,13 +14,19 @@
     <meta name="robots" content="index, follow" />
     <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
     <title>Szkoła sztuk walki Katowice — MMA, kickboxing, boks | Fire Academy</title>
-    <meta name="description" content="Szkoła sztuk walki w Katowicach — MMA, kickboxing, boks, zapasy i przygotowanie motoryczne. Trening personalny w małych grupach, realne efekty." />
-    <meta property="og:title" content="Szkoła sztuk walki Katowice — MMA, kickboxing, boks | Fire Academy" />
-    <meta property="og:description" content="Szkoła sztuk walki w Katowicach — MMA, kickboxing, boks, zapasy i przygotowanie motoryczne. Trening personalny w małych grupach, realne efekty." />
-    <meta property="og:image" content="/og-default.png" />
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="pl_PL" />
-    <meta property="og:site_name" content="Fire Academy" />
+    <!-- This file is served for every path without a prerendered head of its own (instructor and
+         event pages, login, unknown paths), so it must not name a URL: no canonical, no og:url.
+         data-prerendered marks tags <Seo> sets again itself: main.tsx removes them before the
+         first render, or React would add its copies next to them (react-helmet-async on React 19
+         renders native tags and adopts nothing). scripts/prerender.mjs matches them by this exact
+         attribute order. -->
+    <meta data-prerendered name="description" content="Szkoła sztuk walki w Katowicach — MMA, kickboxing, boks, zapasy i przygotowanie motoryczne. Trening personalny w małych grupach, realne efekty." />
+    <meta data-prerendered property="og:title" content="Szkoła sztuk walki Katowice — MMA, kickboxing, boks | Fire Academy" />
+    <meta data-prerendered property="og:description" content="Szkoła sztuk walki w Katowicach — MMA, kickboxing, boks, zapasy i przygotowanie motoryczne. Trening personalny w małych grupach, realne efekty." />
+    <meta data-prerendered property="og:image" content="/og-default.png" />
+    <meta data-prerendered property="og:type" content="website" />
+    <meta data-prerendered property="og:locale" content="pl_PL" />
+    <meta data-prerendered property="og:site_name" content="Fire Academy" />
   </head>
   <!-- Painted before the stylesheet arrives, so it has to be surface-950 itself: any other value is
        a background that changes colour once on every cold load. -->
