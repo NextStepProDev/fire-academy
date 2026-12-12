@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { TrainingFormModal } from './TrainingFormModal'
 import { ApiError } from '../../utils/errors'
 import type { PersonalTraining } from '../../types'
+import { fixOrphans } from '../../utils/typography'
 
 const tMap: Record<string, string> = {
   'form.createTitle': 'Nowy trening',
@@ -103,7 +104,7 @@ describe('TrainingFormModal', () => {
     await user.type(screen.getByLabelText('Nazwa'), 'Siła')
     await user.click(screen.getByRole('button', { name: 'Zapisz' }))
 
-    await user.click(await screen.findByRole('button', { name: 'Odśwież i spróbuj ponownie' }))
+    await user.click(await screen.findByRole('button', { name: fixOrphans('Odśwież i spróbuj ponownie') }))
     expect(onConflictRefresh).toHaveBeenCalled()
   })
 
@@ -117,7 +118,7 @@ describe('TrainingFormModal', () => {
     await user.click(screen.getByRole('button', { name: 'Zapisz' }))
 
     await screen.findByRole('alert')
-    expect(screen.queryByRole('button', { name: 'Odśwież i spróbuj ponownie' })).toBeNull()
+    expect(screen.queryByRole('button', { name: fixOrphans('Odśwież i spróbuj ponownie') })).toBeNull()
   })
 
   it('sends no times unless an hour was explicitly set', async () => {
