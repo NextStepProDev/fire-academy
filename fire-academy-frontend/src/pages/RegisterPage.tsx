@@ -7,6 +7,7 @@ import { validatePassword, validatePhone, validateName, validateEmail } from '..
 import { PasswordStrengthMeter } from '../components/ui/PasswordStrengthMeter'
 import { Button } from '../components/ui/Button'
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton'
+import { Seo } from '../components/seo/Seo'
 
 const getErrorMessage = (err: unknown) => err instanceof Error ? err.message : String(err)
 
@@ -122,6 +123,8 @@ export function RegisterPage() {
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-4 py-8">
+      {/* A form, not content: kept out of the index instead of being filed as a page of the site. */}
+      <Seo title={t('register.title')} path="/rejestracja" noIndex />
       <div className="bg-surface-900 rounded-xl p-8 max-w-md w-full border border-surface-800">
         <div className="text-center mb-6">
           <img src="/images/logo/logo-academy-fire-white.png" alt="Fire Academy" className="h-12 mx-auto" />

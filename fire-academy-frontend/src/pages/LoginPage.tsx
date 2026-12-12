@@ -6,6 +6,7 @@ import { consumeRedirectPath } from '../utils/redirect'
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton'
 import { Button } from '../components/ui/Button'
 import { inputClassMuted } from '../utils/fieldClass'
+import { Seo } from '../components/seo/Seo'
 
 const getErrorMessage = (err: unknown) => err instanceof Error ? err.message : String(err)
 
@@ -40,6 +41,8 @@ export function LoginPage() {
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-4">
+      {/* A form, not content: kept out of the index instead of being filed as a page of the site. */}
+      <Seo title={t('login.title')} path="/logowanie" noIndex />
       <div className="bg-surface-900 rounded-xl p-8 max-w-md w-full border border-surface-800">
         <div className="text-center mb-6">
           <img src="/images/logo/logo-academy-fire-white.png" alt="Fire Academy" className="h-12 mx-auto" />
