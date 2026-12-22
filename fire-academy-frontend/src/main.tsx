@@ -8,6 +8,8 @@ import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './context/ToastContext'
 import App from './App'
 import { shouldRetryQuery } from './utils/queryFreshness'
+// Bundled: the CSP in nginx.conf refuses a font from another host.
+import '@fontsource-variable/montserrat/wght.css'
 import './index.css'
 
 const queryClient = new QueryClient({
