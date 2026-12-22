@@ -9,8 +9,10 @@ public final class AuthDtos {
     public record RegisterRequest(
         @NotBlank(message = "{validation.email.required}") @Email(message = "{validation.email.invalid}") String email,
         @NotBlank(message = "{validation.password.required}") @Size(min = 10, max = 100, message = "{validation.password.size}") String password,
-        @NotBlank(message = "{validation.firstname.required}") @Size(min = 3, max = 36, message = "{validation.firstname.size}") String firstName,
-        @NotBlank(message = "{validation.lastname.required}") @Size(min = 3, max = 36, message = "{validation.lastname.size}") String lastName,
+        @NotBlank(message = "{validation.firstname.required}") @Size(min = 3, max = 36, message = "{validation.firstname.size}")
+        @jakarta.validation.constraints.Pattern(regexp = "^(?!.*(?:\\.\\p{L}{2}|[@/:])).*$", message = "{validation.name.link}") String firstName,
+        @NotBlank(message = "{validation.lastname.required}") @Size(min = 3, max = 36, message = "{validation.lastname.size}")
+        @jakarta.validation.constraints.Pattern(regexp = "^(?!.*(?:\\.\\p{L}{2}|[@/:])).*$", message = "{validation.name.link}") String lastName,
         @Nullable @Pattern(regexp = "^(\\d{9}|\\+\\d{1,4}\\d{9})$", message = "{validation.phone.format}") String phone,
         @Nullable String preferredLanguage,
         @AssertTrue(message = "{validation.privacy.required}") boolean acceptedPrivacy,

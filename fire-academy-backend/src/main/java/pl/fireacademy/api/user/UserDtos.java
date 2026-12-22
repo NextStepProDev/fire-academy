@@ -18,8 +18,10 @@ public final class UserDtos {
                                 boolean oauthLinked, @Nullable String avatarUrl, Instant createdAt) {}
 
     public record UpdateUserRequest(
-        @NotBlank @Size(min = 3, max = 100) String firstName,
-        @NotBlank @Size(min = 3, max = 100) String lastName,
+        @NotBlank @Size(min = 3, max = 100)
+        @jakarta.validation.constraints.Pattern(regexp = "^(?!.*(?:\\.\\p{L}{2}|[@/:])).*$", message = "{validation.name.link}") String firstName,
+        @NotBlank @Size(min = 3, max = 100)
+        @jakarta.validation.constraints.Pattern(regexp = "^(?!.*(?:\\.\\p{L}{2}|[@/:])).*$", message = "{validation.name.link}") String lastName,
         @Nullable String phone
     ) {}
 
