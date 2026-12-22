@@ -107,9 +107,11 @@ services:
     mem_limit: 64m
     depends_on:
       - backend
+    # IPv4 only, on purpose: with a bare "80:80" Docker also opens the ports on IPv6 through its
+    # userland proxy, past the origin firewall (origin-firewall.sh). Cloudflare reaches us on IPv4.
     ports:
-      - "80:80"
-      - "443:443"
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certs:/etc/nginx/certs:ro

@@ -1,0 +1,43 @@
+name: Cloudflare IP ranges
+
+# Once a week: are the ranges nginx trusts (and the origin firewall lets in)
+# still Cloudflare's? fire-academy-frontend/nginx.conf `set_real_ip_from` vs
+# https://www.cloudflare.com/ips-v4 and /ips-v6. A range Cloudflare adds and
+# we lack = error 522 for visitors routed through it; a range it drops = an
+# address we still trust with CF-Connecting-IP. A failed run emails the
+# person who last changed this file (GitHub's own notification).
+# Monday 05:00 UTC = 06:00 in Warsaw in winter, 07:00 in summer — beside the
+# Monday Dependabot review. Nothing is changed by this job: a mismatch is
+# fixed by hand in fire-academy-frontend/nginx.conf, then Deploy (it copies nginx.conf to the host, reloads nginx and rebuilds the firewall from the same lines; the file is in the frontend's paths, so bump VERSION).
+# The same job runs in mocny-grzbiet, enjoytheride, abcwspinania and
+# anovastudio (2026-12-22).
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare with Cloudflare's published lists
+        run: |
+          set -euo pipefail
+          # The v4 file ends without a newline: each list gets its own echo.
+          { curl -fsS --retry 3 -m 20 https://www.cloudflare.com/ips-v4; echo
+            curl -fsS --retry 3 -m 20 https://www.cloudflare.com/ips-v6; echo
+          } | sed '/^$/d' | sort > "$RUNNER_TEMP/cloudflare.txt"
+          grep -oE '^set_real_ip_from [^;]+' fire-academy-frontend/nginx.conf | awk '{print $2}' | sort > "$RUNNER_TEMP/ours.txt"
+          # An empty download must never read as "Cloudflare dropped everything".
+          [ "$(wc -l < "$RUNNER_TEMP/cloudflare.txt")" -ge 10 ] || { echo "Cloudflare's lists came back nearly empty"; exit 1; }
+          if diff -u "$RUNNER_TEMP/ours.txt" "$RUNNER_TEMP/cloudflare.txt"; then
+            echo "OK: $(wc -l < "$RUNNER_TEMP/ours.txt") ranges, the same as Cloudflare's."
+          else
+            echo "::error::fire-academy-frontend/nginx.conf set_real_ip_from differs from Cloudflare's lists (+ = to add, - = to remove)."
+            exit 1
+          fi
