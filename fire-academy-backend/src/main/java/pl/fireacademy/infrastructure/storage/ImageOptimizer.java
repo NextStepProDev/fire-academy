@@ -145,7 +145,7 @@ public class ImageOptimizer {
 
         if (!needsResize && !needsCompression && !profile.forceReencode()) {
             log.debug("Image already optimized ({}×{}, {} KB) — skipping", image.getWidth(), image.getHeight(), originalBytes.length / 1024);
-            return new OptimizedImage(new ByteArrayInputStream(originalBytes), extension, true,
+            return new OptimizedImage(new ByteArrayInputStream(JpegMetadata.strip(originalBytes)), extension, true,
                     image.getWidth(), image.getHeight());
         }
 

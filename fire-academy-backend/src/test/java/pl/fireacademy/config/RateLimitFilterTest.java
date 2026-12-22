@@ -639,4 +639,26 @@ class RateLimitFilterTest {
                 path + " must spend the auth limit, not the default one");
         }
     }
+
+    /** One IPv6 household owns a whole /64: a new address from it is the same visitor. */
+    @Test
+    void shouldCountAnIpv6HouseholdAsOneVisitor() throws Exception {
+        when(messageSource.getMessage(eq("rate.limit.exceeded"), isNull(), any(Locale.class)))
+            .thenReturn("Zbyt wiele żądań");
+
+        MockHttpServletResponse last = null;
+        for (int i = 0; i <= 15; i++) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
+            request.addHeader("CF-Connecting-IP", "2a02:1234:abcd:1::" + Integer.toHexString(i + 1));
+            last = new MockHttpServletResponse();
+            filter.doFilterInternal(request, last, new org.springframework.mock.web.MockFilterChain());
+        }
+        assertEquals(429, last.getStatus());
+
+        MockHttpServletRequest neighbour = new MockHttpServletRequest("POST", "/api/auth/login");
+        neighbour.addHeader("CF-Connecting-IP", "2a02:1234:abcd:2::1");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilterInternal(neighbour, response, new org.springframework.mock.web.MockFilterChain());
+        assertEquals(200, response.getStatus());
+    }
 }
