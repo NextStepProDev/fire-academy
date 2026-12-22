@@ -6,7 +6,9 @@ import { describe, it, expect } from 'vitest'
  */
 const files = import.meta.glob('/nginx.conf', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
-const REQUIRED = ['X-Forwarded-For', 'X-Forwarded-Proto', 'X-Forwarded-Host']
+// CF-Connecting-IP is on the list because RateLimitFilter reads it first: a block that does not
+// overwrite it passes the caller's own value straight to the limiter.
+const REQUIRED = ['X-Forwarded-For', 'X-Forwarded-Proto', 'X-Forwarded-Host', 'CF-Connecting-IP']
 
 /** Splits the config into `location` blocks by brace depth, keeping each block's opening line. */
 function locationBlocks(config: string): { name: string; body: string }[] {
@@ -81,5 +83,35 @@ describe('nginx forwarded headers', () => {
     const directives = config.split('\n').filter(line => !/^\s*#/.test(line)).join('\n')
 
     expect(directives).not.toContain('$http_x_forwarded_proto')
+  })
+
+  it('shouldTakeTheClientAddressOnlyFromCloudflareAndSendOnlyTheCheckedOne', () => {
+    // Before 2026-12-22 a `map` copied $http_cf_connecting_ip into X-Forwarded-For whoever sent it,
+    // and CF-Connecting-IP itself went to the backend untouched: with the origin firewall down, a
+    // request straight to the server could name a new address on every try and walk past the per-IP
+    // login limit. Now nginx trusts the header only from Cloudflare's ranges (realip) and both
+    // headers carry the checked $remote_addr.
+    const directives = config.split('\n').filter(line => !/^\s*#/.test(line)).join('\n')
+
+    expect(directives).not.toContain('$http_cf_connecting_ip')
+    expect(directives).toMatch(/^real_ip_header CF-Connecting-IP;$/m)
+
+    const proxying = locationBlocks(directives).filter(b => b.body.includes('proxy_pass'))
+    const offenders = proxying
+      .filter(
+        b =>
+          !b.body.includes('proxy_set_header X-Forwarded-For $remote_addr;') ||
+          !b.body.includes('proxy_set_header CF-Connecting-IP $remote_addr;'),
+      )
+      .map(b => b.name)
+    expect(offenders).toEqual([])
+  })
+
+  it('shouldListEnoughCloudflareRangesForTheOriginFirewall', () => {
+    // fire-academy-hub/setup-origin-firewall.sh reads its IPv4 list from these lines and refuses
+    // fewer than 10 (Cloudflare publishes 15). Below that the deploy leaves the firewall unchanged
+    // and only warns, so the threshold is checked here, where it fails loudly.
+    const v4 = config.match(/^set_real_ip_from\s+\d{1,3}(\.\d{1,3}){3}\/\d{1,2};$/gm) ?? []
+    expect(v4.length).toBeGreaterThanOrEqual(10)
   })
 })

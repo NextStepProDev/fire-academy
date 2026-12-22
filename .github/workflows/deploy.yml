@@ -73,6 +73,15 @@ jobs:
         id: logrotate
         run: echo "content=$(base64 -w 0 fire-academy-hub/logrotate-fire-academy-backup)" >> "$GITHUB_OUTPUT"
 
+      - name: Encode origin firewall
+        id: firewall
+        run: |
+          {
+            echo "fw=$(base64 -w 0 fire-academy-hub/origin-firewall.sh)"
+            echo "fwunit=$(base64 -w 0 fire-academy-hub/origin-firewall.service)"
+            echo "fwsetup=$(base64 -w 0 fire-academy-hub/setup-origin-firewall.sh)"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Deploy to production VM
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
@@ -81,12 +90,15 @@ jobs:
           SWAP_B64: ${{ steps.swap.outputs.content }}
           BACKUP_B64: ${{ steps.backup.outputs.content }}
           LOGROTATE_B64: ${{ steps.logrotate.outputs.content }}
+          FW_B64: ${{ steps.firewall.outputs.fw }}
+          FWUNIT_B64: ${{ steps.firewall.outputs.fwunit }}
+          FWSETUP_B64: ${{ steps.firewall.outputs.fwsetup }}
           VERSION: ${{ steps.version.outputs.version }}
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          envs: COMPOSE_B64,NGINX_B64,SWAP_B64,BACKUP_B64,LOGROTATE_B64,VERSION
+          envs: COMPOSE_B64,NGINX_B64,SWAP_B64,BACKUP_B64,LOGROTATE_B64,FW_B64,FWUNIT_B64,FWSETUP_B64,VERSION
           script: |
             echo "$COMPOSE_B64" | base64 -d > ${{ secrets.DEPLOY_PATH }}/docker-compose.prod.yml
             echo "$NGINX_B64" | base64 -d > ${{ secrets.DEPLOY_PATH }}/nginx.conf
@@ -102,6 +114,16 @@ jobs:
             echo "$LOGROTATE_B64" | base64 -d > ${{ secrets.DEPLOY_PATH }}/logrotate-fire-academy-backup
             sudo -n install -m 0644 ${{ secrets.DEPLOY_PATH }}/logrotate-fire-academy-backup /etc/logrotate.d/fire-academy-backup \
               || echo "WARN: could not install log rotation for the backup log"
+            # Ports 80/443 answer Cloudflare only (fire-academy-hub/origin-firewall.sh). The ranges come
+            # from the nginx.conf written above — one list for nginx's realip and for the firewall.
+            # On failure the previous rules (or none) stay and the site keeps working, so this warns
+            # instead of failing the deploy; check the log for "WARN: origin firewall".
+            mkdir -p ${{ secrets.DEPLOY_PATH }}/firewall
+            echo "$FW_B64" | base64 -d > ${{ secrets.DEPLOY_PATH }}/firewall/origin-firewall.sh
+            echo "$FWUNIT_B64" | base64 -d > ${{ secrets.DEPLOY_PATH }}/firewall/origin-firewall.service
+            echo "$FWSETUP_B64" | base64 -d > ${{ secrets.DEPLOY_PATH }}/firewall/setup-origin-firewall.sh
+            sudo -n bash ${{ secrets.DEPLOY_PATH }}/firewall/setup-origin-firewall.sh ${{ secrets.DEPLOY_PATH }}/firewall ${{ secrets.DEPLOY_PATH }}/nginx.conf \
+              || echo "WARN: origin firewall not applied (see above; check passwordless sudo)"
             cd ${{ secrets.DEPLOY_PATH }}
             # VERSION comes through `envs`, not pasted into the script: it is pattern-checked in
             # "Resolve deploy version" already, this is the second layer. Exported for compose.

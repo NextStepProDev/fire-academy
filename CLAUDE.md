@@ -38,6 +38,7 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 **Rate limiting i sesje → [`DECISIONS-SECURITY.md`](DECISIONS-SECURITY.md)**
 - Każdy endpoint z `MultipartFile` musi trafić do kubełka `upload` w `RateLimitFilter.RULES` — `RateLimitCoverageTest` wywala build, gdy któryś ucieknie.
 - Nowy kontroler = własna reguła w `RULES` albo świadomy wpis w allowliście `INTENTIONALLY_GENERIC`.
+- **`CF-Connecting-IP` i `X-Forwarded-For` do backendu to zawsze `$remote_addr`** (22.12.2026), nigdy nagłówek klienta — `RateLimitFilter` czyta `CF-Connecting-IP` pierwszy, a nginx przepuszcza nienazwane nagłówki bez zmian. Lista `set_real_ip_from` w `nginx.conf` karmi też zaporę originu, więc nowy zakres Cloudflare dopisuje się w jednym miejscu. Pilnuje `nginxForwardedHeaders.test.ts` → [`INFRA.md`](INFRA.md).
 - **Sesję kończy wyłącznie 401/403 od serwera.** 429, timeout ani błąd sieci — nigdy. Nierozpoznany błąd znaczy „nie wiem", a nie „wyloguj".
 - Hasło sprawdzane **przed** zgłoszeniem blokady konta (anty-enumeracja). Nie odwracać kolejności.
 - Google OAuth jest na prodzie **wyłączone** flagą `GOOGLE_LOGIN_ENABLED`. Kolejność włączania: klucze → profil `oauth2` → flaga. Dopóki flaga stoi na `false`, markery „w przygotowaniu" w polityce prywatności **muszą** zostać.
