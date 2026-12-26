@@ -8,6 +8,8 @@ import pl.fireacademy.config.AppConfig;
 import pl.fireacademy.domain.user.User;
 import pl.fireacademy.infrastructure.i18n.MessageService;
 
+import java.util.List;
+
 @Service
 public class AuthMailService {
 
@@ -49,6 +51,41 @@ public class AuthMailService {
         );
 
         mail.send(user.getEmail(), subject, brandedTemplate(content));
+    }
+
+    /** Plain values captured inside the caller's transaction, safe to carry across the {@code @Async} boundary. */
+    public record VerificationReminder(String email, String firstName, String language, String token) {
+    }
+
+    /**
+     * Last call before unconfirmed accounts are deleted. One background task for the whole batch, never
+     * one per person: a wave of registrations would overflow the {@code mailExecutor} queue.
+     */
+    @Async("mailCampaignExecutor")
+    public void sendVerificationReminders(List<VerificationReminder> reminders) {
+        reminders.forEach(this::sendVerificationReminder);
+    }
+
+    private void sendVerificationReminder(VerificationReminder reminder) {
+        String lang = reminder.language();
+        String content = """
+                        <h1 style="color: #f97316; font-size: 20px;">%s</h1>
+                        <p style="font-size: 16px; line-height: 1.6;">%s</p>
+                        <p style="font-size: 16px; line-height: 1.6;">%s</p>
+                        <div style="text-align: center; margin: 28px 0;">
+                            <a href="%s" style="display: inline-block; background-color: #f97316; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: bold; font-size: 16px;">%s</a>
+                        </div>
+                        <p style="font-size: 14px; color: #9ca3af;">%s</p>
+            """.formatted(
+                msg.getForLang("email.verification.greeting", lang, HtmlUtils.htmlEscape(reminder.firstName())),
+                msg.getForLang("email.verification.reminder.body", lang),
+                msg.getForLang("email.verification.reminder.deadline", lang),
+                siteUrl + "/verify-email?token=" + reminder.token(),
+                msg.getForLang("email.verification.button", lang),
+                msg.getForLang("email.verification.reminder.ignore", lang)
+        );
+
+        mail.send(reminder.email(), msg.getForLang("email.verification.reminder.subject", lang), brandedTemplate(content));
     }
 
     @Async("mailExecutor")

@@ -26,6 +26,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,6 +42,9 @@ public class AuthService {
     // than a real one, which gives the enumeration back (AuthServiceTest pins this).
     static final String DUMMY_PASSWORD_HASH = "$2a$12$MA7ZGBD/8kjdUrZ/zk1d2e5IcsjUA83W0FCOK65UMf2Znb7EJk422";
     private static final Duration EMAIL_VERIFICATION_EXPIRATION = Duration.ofMinutes(15);
+    // The reminder goes out at night and is read during the day, so a 15-minute link would be dead on
+    // arrival. A day matches what the mail promises: the account goes on the next nightly run.
+    private static final Duration REMINDER_LINK_EXPIRATION = Duration.ofHours(24);
     private static final Duration PASSWORD_RESET_EXPIRATION = Duration.ofHours(1);
     private static final Duration RESEND_COOLDOWN = Duration.ofMinutes(1);
     // Ceiling on unsolicited mail to a single address, on top of the one-minute cooldown above and the
@@ -416,15 +420,39 @@ public class AuthService {
         );
     }
 
+    /**
+     * Warns people whose unconfirmed account goes on the next nightly run, with a link that confirms it.
+     * The band is one day wide and the job runs daily, so each account falls into it exactly once —
+     * which is why no "reminder sent" marker is stored.
+     *
+     * @param now taken explicitly so the band can be tested without waiting a week
+     * @return the number of reminders handed over for sending
+     */
+    @Transactional
+    public int sendVerificationReminders(Instant now, int retentionDays) {
+        List<User> due = userRepository.findUnverifiedWithoutActivity(
+            now.minus(Duration.ofDays(retentionDays)), now.minus(Duration.ofDays(retentionDays - 1L)));
+        if (due.isEmpty()) {
+            return 0;
+        }
+        List<AuthMailService.VerificationReminder> reminders = due.stream()
+            .map(user -> new AuthMailService.VerificationReminder(user.getEmail(), user.getFirstName(),
+                user.getPreferredLanguage(), issueVerificationToken(user, REMINDER_LINK_EXPIRATION)))
+            .toList();
+        authMailService.sendVerificationReminders(reminders);
+        return reminders.size();
+    }
+
     private void sendVerificationEmail(User user) {
+        authMailService.sendVerificationEmail(user, issueVerificationToken(user, EMAIL_VERIFICATION_EXPIRATION));
+    }
+
+    /** Returns the raw token for the mail; only its hash is stored. */
+    private String issueVerificationToken(User user, Duration lifetime) {
         String token = jwtService.generateSecureToken();
-        String tokenHash = jwtService.hashToken(token);
-        Instant expiration = Instant.now().plus(EMAIL_VERIFICATION_EXPIRATION);
-
-        AuthToken authToken = new AuthToken(user, tokenHash, TokenType.EMAIL_VERIFICATION, expiration);
-        authTokenRepository.save(authToken);
-
-        authMailService.sendVerificationEmail(user, token);
+        authTokenRepository.save(new AuthToken(user, jwtService.hashToken(token),
+            TokenType.EMAIL_VERIFICATION, Instant.now().plus(lifetime)));
+        return token;
     }
 
     private void sendPasswordResetEmail(User user) {

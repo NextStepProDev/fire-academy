@@ -156,14 +156,20 @@ public class AdminUserService {
                 event.getLocation(), e.getNote(), e.isAddedByAdmin(), past, e.getCreatedAt());
     }
 
+    private static List<User> onlyVerified(List<User> users) {
+        return users.stream().filter(User::isEmailVerified).toList();
+    }
+
     @Transactional(readOnly = true)
     public SendEmailResponse sendEmail(SendEmailRequest request) {
         // MARKETING mode reaches only people with an active consent and appends an unsubscribe link.
         // ALL/SELECTED are service announcements (no link) — responsibility for the content lies with the admin.
         boolean marketing = "MARKETING".equals(request.audience());
         List<User> base = switch (request.audience()) {
-            case "MARKETING" -> userRepository.findAllByMarketingConsentAtIsNotNullOrderByCreatedAtDesc();
-            case "ALL" -> userRepository.findAllByOrderByCreatedAtDesc();
+            // Both broadcasts skip unconfirmed addresses: anyone can type in somebody else's e-mail and tick
+            // the consent, and a mistyped address only bounces. SELECTED stays the admin's own choice.
+            case "MARKETING" -> onlyVerified(userRepository.findAllByMarketingConsentAtIsNotNullOrderByCreatedAtDesc());
+            case "ALL" -> onlyVerified(userRepository.findAllByOrderByCreatedAtDesc());
             case "SELECTED" -> request.userIds() == null || request.userIds().isEmpty()
                     ? List.<User>of()
                     : userRepository.findAllById(request.userIds());

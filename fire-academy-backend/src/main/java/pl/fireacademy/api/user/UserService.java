@@ -149,6 +149,23 @@ public class UserService {
     }
 
     /**
+     * Deletes accounts whose e-mail address was not confirmed within the retention period. Nobody can
+     * sign in to such an account, so its owner cannot delete it either, and the address may belong to
+     * someone who never registered. No mail to that address: the reminder a day earlier
+     * ({@code AuthService.sendVerificationReminders}) already announced this.
+     *
+     * @param now taken explicitly so the period can be tested without waiting a week
+     * @return the number of deleted accounts
+     */
+    @Transactional
+    public int purgeUnverifiedAccounts(Instant now, int retentionDays) {
+        List<User> expired = userRepository.findUnverifiedWithoutActivity(
+                Instant.EPOCH, now.minus(Duration.ofDays(retentionDays)));
+        expired.forEach(this::eraseAndDeleteAccount);
+        return expired.size();
+    }
+
+    /**
      * The same lockout as login (5 wrong → 15 minutes): refused while locked, counted when wrong,
      * reset when right. Without it these endpoints were an unlimited password oracle for anyone
      * holding a stolen access token. The count is written by {@link PasswordAttempts} in its own

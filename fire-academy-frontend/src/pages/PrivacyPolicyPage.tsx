@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Seo } from '../components/seo/Seo'
 import { GOOGLE_LOGIN_ENABLED } from '../config/features'
 
-const LAST_UPDATED = '18 listopada 2026'
+const LAST_UPDATED = '26 grudnia 2026'
 
 /**
  * Google sign-in is described here in full while it is still switched off, so that the day it goes
@@ -361,7 +361,13 @@ export function PrivacyPolicyPage() {
               cały czas istnienia Twojego konta. Dopóki masz konto, Twój profil oraz archiwum zapisów na wydarzenia
               pozostają dostępne (m.in. po to, byś sam widział swoją historię, a organizator mógł prowadzić dokumentację
               uczestników i rozliczenia). Nie usuwamy tych danych po żadnym z góry ustalonym okresie — decydujesz o tym Ty,
-              usuwając konto.
+              usuwając konto. Wyjątkiem jest konto z niepotwierdzonym adresem e-mail, opisane niżej.
+            </p>
+            <p>
+              <span className="text-surface-200 font-medium">Konto niepotwierdzone</span> — jeśli adres e-mail nie
+              zostanie potwierdzony linkiem weryfikacyjnym, konto wraz ze wszystkimi danymi jest automatycznie usuwane
+              po 7 dniach od rejestracji (dzień wcześniej wysyłamy przypomnienie). Nie dotyczy to kont, na które
+              organizator dopisał rezerwację, trening lub plan 1:1 — te przechowujemy na zasadach ogólnych.
             </p>
             <p>
               <span className="text-surface-200 font-medium">Usunięcie konta</span> — konto możesz usunąć samodzielnie
@@ -394,7 +400,7 @@ export function PrivacyPolicyPage() {
               odtworzeniu serwisu po awarii i nie są przeszukiwane w żadnym innym celu.
             </p>
             <p>
-              <span className="text-surface-200 font-medium">Tokeny bezpieczeństwa</span> (weryfikacja e-mail: 15 min,
+              <span className="text-surface-200 font-medium">Tokeny bezpieczeństwa</span> (weryfikacja e-mail: 15 min, a z przypomnienia: 24h,
               reset hasła: 1h, sesja: 7 dni) — usuwane automatycznie po wygaśnięciu przez wbudowany mechanizm czyszczenia.
             </p>
           </div>
