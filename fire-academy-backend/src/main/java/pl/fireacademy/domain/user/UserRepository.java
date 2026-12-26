@@ -80,6 +80,27 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     // also have NULL and must NOT be caught here. For automatic cleanup (GDPR — we don't keep data without consent).
     List<User> findByOauthProviderIsNotNullAndPrivacyAcceptedAtIsNullAndCreatedAtBefore(Instant cutoff);
 
+    /**
+     * Accounts registered in {@code [from, before)} whose address was never confirmed and that nobody
+     * else relies on. Serves both the reminder (one-day band) and the deletion (everything older).
+     * <p>
+     * An admin can sign an unconfirmed person up for an event or a training slot, and such a person may
+     * well turn up and pay — so any enrollment, past or future, keeps the account, as does a 1-on-1
+     * plan (also a hidden one: clearing the flag keeps the rows). An unconfirmed admin is an
+     * ADMIN_EMAIL address that never finished registering, which is a matter for a human.
+     */
+    @Query("""
+        SELECT u FROM User u
+        WHERE u.emailVerified = false
+          AND u.createdAt >= :from AND u.createdAt < :before
+          AND u.role <> pl.fireacademy.domain.user.UserRole.ADMIN
+          AND u.athlete = false
+          AND NOT EXISTS (SELECT 1 FROM Enrollment e WHERE e.user = u)
+          AND NOT EXISTS (SELECT 1 FROM TrainingEnrollment te WHERE te.user = u)
+          AND NOT EXISTS (SELECT 1 FROM PersonalTraining pt WHERE pt.athlete = u)
+        """)
+    List<User> findUnverifiedWithoutActivity(@Param("from") Instant from, @Param("before") Instant before);
+
     boolean existsByEmail(String email);
 
     boolean existsByEmailIgnoreCase(String email);

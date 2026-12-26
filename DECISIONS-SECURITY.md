@@ -5,6 +5,7 @@
 ## Autentykacja
 
 - Email/password: rejestracja → weryfikacja email → login → JWT
+- **Konto z niepotwierdzonym adresem znika po 7 dniach** (`UnverifiedAccountCleanupScheduler`, tak samo jak w Climbing; próg `app.unverified-account-retention-days`), dzień wcześniej idzie przypomnienie z linkiem ważnym 24 h (zwykły link: 15 min). Zostają admini, podopieczni i każdy, kto ma jakikolwiek zapis albo plan 1:1 (`findUnverifiedWithoutActivity`) — admin może dopisać osobę niepotwierdzoną. ⚠️ Zmiana progu = zmiana sekcji 6 polityki prywatności. Harmonogram chodzi w UTC, bo okno przypomnienia ma równo dobę i zmiana czasu by je rozjechała.
 - JWT: access (15 min) + refresh (7 dni), algorithm HS256
 - ⚠️ **Każdy token ma losowy `jti` (od 0.5.48).** Bez niego dwa tokeny wydane tej samej osobie w tej samej sekundzie były identyczne (`iat` ma rozdzielczość sekundy), a okno łaski 30 s istnieje właśnie dla dwóch kart odświeżających naraz: w bazie lądowały dwa wiersze z jednym hashem i kolejne odświeżenie trafiało na wyszukanie z dwoma wynikami.
 - ⚠️ **Ponowne użycie zrotowanego refresh tokenu po oknie łaski kasuje WSZYSTKIE refresh tokeny osoby** (`revokeOnReuse`, log `REFRESH-TOKEN-REUSE`, tylko id). Złodziej i właściciel są nieodróżnialni, więc oboje logują się od nowa — inaczej ten, kto użył kopii pierwszy, zostawał zalogowany na 7 dni. `refreshTokens` ma `noRollbackFor = InvalidRefreshTokenException`, bo unieważnienie dzieje się tuż przed wyjątkiem, który je ogłasza. Token nieznany albo wygasły to nie reuse i niczego nie rusza.

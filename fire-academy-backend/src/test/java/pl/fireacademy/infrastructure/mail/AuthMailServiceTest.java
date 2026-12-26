@@ -54,6 +54,19 @@ class AuthMailServiceTest {
     }
 
     @Test
+    void shouldSendVerificationReminderWithWorkingLinkToEveryRecipient() {
+        when(msg.getForLang(anyString(), eq("pl"))).thenReturn("Tekst");
+        when(msg.getForLang(anyString(), eq("pl"), any())).thenReturn("Cześć!");
+
+        service.sendVerificationReminders(java.util.List.of(
+                new AuthMailService.VerificationReminder("jan@test.com", "Jan", "pl", "token-1"),
+                new AuthMailService.VerificationReminder("anna@test.com", "Anna", "pl", "token-2")));
+
+        verify(mailDispatcher).sendHtml(eq("jan@test.com"), anyString(), contains("/verify-email?token=token-1"));
+        verify(mailDispatcher).sendHtml(eq("anna@test.com"), anyString(), contains("/verify-email?token=token-2"));
+    }
+
+    @Test
     void shouldSendWelcomeEmail() {
         when(msg.getForLang(eq("email.welcome.subject"), eq("pl"))).thenReturn("Witamy!");
         when(msg.getForLang(eq("email.welcome.greeting"), eq("pl"), eq("Jan"))).thenReturn("Cześć Jan!");

@@ -318,6 +318,21 @@ class AdminUserServiceTest {
         assertEquals(List.of(new AdminUserMailService.CampaignRecipient("jan@test.com", "Jan", null)), sent);
     }
 
+    @ParameterizedTest
+    @CsvSource({"ALL", "MARKETING"})
+    void shouldSkipUnverifiedAddressesInBroadcasts(String audience) {
+        User unverified = user(UUID.randomUUID(), "cudzy@test.com", "Obcy", "Adres", UserRole.USER);
+        unverified.setEmailVerified(false);
+        when(userRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(regular, unverified));
+        when(userRepository.findAllByMarketingConsentAtIsNotNullOrderByCreatedAtDesc())
+                .thenReturn(List.of(regular, unverified));
+
+        SendEmailResponse result = service.sendEmail(new SendEmailRequest("Temat", "Treść", audience, null));
+
+        assertEquals(1, result.recipientCount());
+        assertEquals("jan@test.com", capturedCampaign("Temat", "Treść").getFirst().email());
+    }
+
     @Test
     void shouldSendEmailToSelectedUsers() {
         when(userRepository.findAllById(List.of(regularId))).thenReturn(List.of(regular));
@@ -542,6 +557,7 @@ class AdminUserServiceTest {
     private static User user(UUID id, String email, String firstName, String lastName, UserRole role) {
         User user = new User(email, firstName, lastName, null);
         user.setRole(role);
+        user.markEmailVerified();
         try {
             Field idField = User.class.getDeclaredField("id");
             idField.setAccessible(true);
