@@ -444,6 +444,34 @@ class AdminUserServiceTest {
     }
 
     @Test
+    void shouldRefuseAPlainAdminDeletingAnotherAdmin() {
+        User plainAdmin = user(UUID.randomUUID(), "admin2@test.com", "Zwykły", "Admin", UserRole.ADMIN);
+        User targetAdmin = user(UUID.randomUUID(), "boss@test.com", "Boss", "Admin", UserRole.ADMIN);
+        when(userRepository.findById(plainAdmin.getId())).thenReturn(Optional.of(plainAdmin));
+        when(userRepository.findById(targetAdmin.getId())).thenReturn(Optional.of(targetAdmin));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.delete(plainAdmin.getId(), targetAdmin.getId(), true));
+        verify(userRepository, never()).delete(any());
+        verify(enrollmentErasureService, never()).eraseForUser(any());
+    }
+
+    @Test
+    void shouldLetTheSuperAdminDeleteAnotherAdmin() {
+        User superAdmin = user(UUID.randomUUID(), "admin@fireacademy.test", "Admin", "Env", UserRole.ADMIN);
+        User targetAdmin = user(UUID.randomUUID(), "boss@test.com", "Boss", "Admin", UserRole.ADMIN);
+        when(adminEmailConfig.isAdminEmail("admin@fireacademy.test")).thenReturn(true);
+        when(userRepository.findById(superAdmin.getId())).thenReturn(Optional.of(superAdmin));
+        when(userRepository.findById(targetAdmin.getId())).thenReturn(Optional.of(targetAdmin));
+        when(enrollmentErasureService.eraseForUser(targetAdmin.getId()))
+                .thenReturn(new pl.fireacademy.domain.enrollment.EnrollmentErasureService.ErasureResult(0, 0, List.of()));
+
+        service.delete(superAdmin.getId(), targetAdmin.getId(), false);
+
+        verify(userRepository).delete(targetAdmin);
+    }
+
+    @Test
     void shouldThrowWhenDeletingNonExistentUser() {
         UUID missing = UUID.randomUUID();
         when(userRepository.findById(missing)).thenReturn(Optional.empty());

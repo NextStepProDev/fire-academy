@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AdminUsers } from './AdminUsers'
@@ -18,6 +18,7 @@ const tMap: Record<string, string> = {
   'users.email': 'E-mail',
   'users.role': 'Rola',
   'users.created': 'Dołączył',
+  'users.deleteTitle': 'Usuń konto użytkownika',
   'users.phone': 'Telefon',
   'users.detail.back': 'Wróć do listy',
 }
@@ -102,6 +103,19 @@ describe('AdminUsers', () => {
     await renderPage([plainAdmin])
     await screen.findByText('Adam Adminowski')
     expect(screen.getByText('Odbierz admina')).toBeInTheDocument()
+  })
+
+  it('lets only a super-admin delete another admin', async () => {
+    mockUser = { id: 'me', superAdmin: false }
+    await renderPage([plainAdmin])
+    await screen.findByText('Adam Adminowski')
+    expect(screen.queryByRole('button', { name: 'Usuń konto użytkownika' })).not.toBeInTheDocument()
+    cleanup()
+
+    mockUser = { id: 'me', superAdmin: true }
+    await renderPage([plainAdmin])
+    await screen.findByText('Adam Adminowski')
+    expect(screen.getByRole('button', { name: 'Usuń konto użytkownika' })).toBeInTheDocument()
   })
 
   it('hides the promote action for a non-super-admin caller', async () => {

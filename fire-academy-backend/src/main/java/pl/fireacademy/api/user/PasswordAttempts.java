@@ -11,7 +11,10 @@ import java.util.UUID;
 /**
  * Counts a wrong current password against the login lockout, in a transaction of its own.
  *
- * <p>⚠️ Its own bean and {@code REQUIRES_NEW} on purpose. The caller refuses the request by throwing,
+ * <p>⚠️ Call it with no transaction open: inside one, the request holds a connection while waiting for a
+ * second, and a few of them at once empty the pool.
+ *
+ * <p>Its own bean and {@code REQUIRES_NEW} as a safeguard for a caller that forgets that. Such a caller refuses the request by throwing,
  * and that exception rolls the caller's transaction back — taking the count with it, so the limit
  * would never trip. {@code noRollbackFor} on the caller is not the answer either: on account
  * deletion it would also commit half a deletion if anything later in it failed. A separate bean,

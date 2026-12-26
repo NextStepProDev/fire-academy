@@ -46,6 +46,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     );
 
     private static final int AUTH_LIMIT = 15;
+    // Registrations from one network per HOUR, on top of the per-minute ceiling above. Each one mails an
+    // address the caller made up, and fifteen a minute is nine hundred mails an hour. Thirty still lets a
+    // whole group sign up over the club's wifi.
+    static final int REGISTER_HOURLY_LIMIT = 30;
+    private static final String REGISTER_PATH = "/api/auth/register";
     // Reads and writes share this one counter, and they cannot be split by path: GET and POST
     // /api/user/enrollments are the same URI, and a rule here is a Predicate over the URI alone.
     // Twenty is a sane cap on booking a place and a silly one on the traffic that reaches this bucket
@@ -148,6 +153,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         .maximumSize(10_000)
         .build();
 
+    private final Cache<String, AtomicInteger> registrations = Caffeine.newBuilder()
+        .expireAfterWrite(Duration.ofHours(1))
+        .maximumSize(10_000)
+        .build();
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final MessageSource messageSource;
@@ -180,24 +190,31 @@ public class RateLimitFilter extends OncePerRequestFilter {
         // default bucket (120/min instead of 15): eight times the password guesses (audit,
         // 2026-10-26; shouldCountAPathInTheBucketSpringRoutesItTo). Cloudflare normalises such
         // URLs before the firewalled origin sees them, so this is the second line, not the first.
-        Rule rule = enabled ? resolveRule(UrlPathHelper.defaultInstance.getPathWithinApplication(request)) : null;
+        String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+        Rule rule = enabled ? resolveRule(path) : null;
 
         if (rule == null) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String cacheKey = ClientNetwork.key(getClientIp(request)) + ":" + rule.bucket();
+        String network = ClientNetwork.key(getClientIp(request));
+        String cacheKey = network + ":" + rule.bucket();
         AtomicInteger counter = requestCounts.get(cacheKey, k -> new AtomicInteger(0));
         int count = counter.incrementAndGet();
 
-        if (count > rule.limit()) {
+        boolean overMinute = count > rule.limit();
+        // Counted only once the minute's ceiling has let it through, so a refused burst does not eat the hour.
+        boolean overHour = !overMinute && path.equals(REGISTER_PATH)
+            && registrations.get(network, k -> new AtomicInteger(0)).incrementAndGet() > REGISTER_HOURLY_LIMIT;
+
+        if (overMinute || overHour) {
             Locale locale = resolveLocale(request);
             String message = messageSource.getMessage("rate.limit.exceeded", null, locale);
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-            // The counter expires a minute after its first request, so a full window is the honest upper
+            // The counter expires a minute (an hour for registrations) after its first request, so a full window is the honest upper
             // bound on the wait. Without this header a client — ours or a crawler — just keeps hammering.
-            response.setHeader("Retry-After", "60");
+            response.setHeader("Retry-After", overHour ? "3600" : "60");
             response.setContentType("application/json");
             response.setCharacterEncoding("UTF-8");
             OBJECT_MAPPER.writeValue(response.getWriter(),

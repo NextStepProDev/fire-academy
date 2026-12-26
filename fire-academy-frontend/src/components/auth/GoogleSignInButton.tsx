@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { GOOGLE_LOGIN_ENABLED } from '../../config/features'
+import { markGoogleSignInStarted } from '../../utils/googleSignIn'
 
 /**
  * "Continue with Google", in the two states it actually has.
@@ -43,6 +44,7 @@ export function GoogleSignInButton() {
       {GOOGLE_LOGIN_ENABLED ? (
         <a
           href="/oauth2/authorization/google"
+          onClick={markGoogleSignInStarted}
           className="flex w-full items-center justify-center gap-3 rounded-lg border border-surface-700 bg-surface-800 px-4 py-2.5 text-sm font-medium text-surface-200 hover:bg-surface-700 transition-colors"
         >
           {face}

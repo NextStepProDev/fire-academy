@@ -25,6 +25,7 @@ class UserControllerIntegrationTest extends BaseIntegrationTest {
 
     @Autowired private EventRepository eventRepository;
     @Autowired private EnrollmentRepository enrollmentRepository;
+    @Autowired private javax.sql.DataSource dataSource;
 
     @Test
     void shouldGetCurrentUserProfile() throws Exception {
@@ -200,5 +201,42 @@ class UserControllerIntegrationTest extends BaseIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.role").value("ADMIN"))
             .andExpect(jsonPath("$.isAdmin").value(true));
+    }
+
+    /**
+     * Counting a wrong password needs a connection of its own. While the request also held one for its
+     * transaction, as many parallel requests as the pool has connections waited for each other until the
+     * timeout, and the whole application with them.
+     */
+    @Test
+    void shouldNotExhaustThePoolWhenManyWrongPasswordsArriveAtOnce() throws Exception {
+        int parallel = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class).getMaximumPoolSize() * 2;
+        var tokens = new java.util.ArrayList<String>();
+        for (int i = 0; i < parallel; i++) {
+            User u = new User("pool-it-" + i + "@test.com", "Jan", "Kowalski", "123456789");
+            u.setPasswordHash(ENCODER.encode("RightPassword123"));
+            u.setRole(UserRole.USER);
+            u.markEmailVerified();
+            tokens.add(jwtService.generateAccessToken(userRepository.save(u)));
+        }
+
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(parallel)) {
+            var results = tokens.stream().map(token -> executor.submit(() -> {
+                start.await();
+                return mockMvc.perform(delete("/api/user/me")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"wrong\"}"))
+                    .andReturn().getResponse().getStatus();
+            })).toList();
+            start.countDown();
+            for (var result : results) {
+                assertEquals(400, result.get());
+            }
+        }
+        for (int i = 0; i < parallel; i++) {
+            assertEquals(1, userRepository.findByEmail("pool-it-" + i + "@test.com").orElseThrow().getFailedLoginAttempts());
+        }
     }
 }

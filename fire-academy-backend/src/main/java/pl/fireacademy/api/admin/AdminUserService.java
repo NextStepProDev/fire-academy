@@ -213,6 +213,14 @@ public class AdminUserService {
         if (adminEmailConfig.isAdminEmail(target.getEmail())) {
             throw new IllegalStateException(msg.get("error.user.cannot.delete.superadmin"));
         }
+        // Deleting an admin takes the role away for good, so it needs the same caller as demote below.
+        if (target.isAdmin()) {
+            User admin = userRepository.findById(adminId)
+                    .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
+            if (!adminEmailConfig.isAdminEmail(admin.getEmail())) {
+                throw new IllegalStateException(msg.get("error.user.delete.admin.forbidden"));
+            }
+        }
 
         // Training subscriptions go with the account — notify the organizer of the freed spots and remove
         // them first, exactly like a cancellation would (no-op when the user has none).

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -41,6 +41,9 @@ describe('GoogleSignInButton', () => {
 
     const link = screen.getByRole('link')
     expect(link).toHaveAttribute('href', '/oauth2/authorization/google')
+    // The callback page refuses tokens unless this tab set off for Google itself.
+    fireEvent.click(link)
+    expect(sessionStorage.getItem('fa_google_sign_in_started')).not.toBeNull()
     expect(screen.queryByText('oauth.inProgress')).toBeNull()
   })
 })

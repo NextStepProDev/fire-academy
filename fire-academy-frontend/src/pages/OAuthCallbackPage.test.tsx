@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 import { OAuthCallbackPage } from './OAuthCallbackPage'
+import { markGoogleSignInStarted } from '../utils/googleSignIn'
 
 const navigate = vi.fn()
 const loginWithTokens = vi.fn()
+const features = vi.hoisted(() => ({ GOOGLE_LOGIN_ENABLED: true }))
+
+vi.mock('../config/features', () => features)
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ loginWithTokens }) }))
@@ -17,6 +21,9 @@ function landOn(hash: string) {
 describe('OAuthCallbackPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    features.GOOGLE_LOGIN_ENABLED = true
+    sessionStorage.clear()
+    markGoogleSignInStarted()
     loginWithTokens.mockResolvedValue({
       firstName: 'Kasia', lastName: 'Nowak', phone: '600100200', privacyAccepted: true,
     })
@@ -44,6 +51,42 @@ describe('OAuthCallbackPage', () => {
   it('shouldSendPeopleToTheLoginPageWhenTheFragmentCarriesNothing', async () => {
     // A bare /oauth-callback is what a bookmarked or half-followed redirect looks like.
     landOn('')
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/logowanie', { replace: true }))
+    expect(loginWithTokens).not.toHaveBeenCalled()
+  })
+
+  it('shouldRefuseTokensFromALinkTheVisitorDidNotAskFor', async () => {
+    // Somebody else's tokens in a link: accepting them signs the visitor in to the sender's account.
+    sessionStorage.clear()
+    landOn('#accessToken=abc&refreshToken=def&expiresIn=900')
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/logowanie', { replace: true }))
+    expect(loginWithTokens).not.toHaveBeenCalled()
+    expect(window.location.hash).toBe('')
+  })
+
+  it('shouldAcceptOnlyOneCallbackPerStartedSignIn', async () => {
+    landOn('#accessToken=abc&refreshToken=def&expiresIn=900')
+    await waitFor(() => expect(loginWithTokens).toHaveBeenCalledTimes(1))
+
+    landOn('#accessToken=other&refreshToken=other&expiresIn=900')
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/logowanie', { replace: true }))
+    expect(loginWithTokens).toHaveBeenCalledTimes(1)
+  })
+
+  it('shouldRefuseASignInStartedTooLongAgo', async () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(Date.now() - 11 * 60 * 1000)
+    markGoogleSignInStarted()
+    landOn('#accessToken=abc&refreshToken=def&expiresIn=900')
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/logowanie', { replace: true }))
+    expect(loginWithTokens).not.toHaveBeenCalled()
+  })
+
+  it('shouldRefuseTokensWhileGoogleSignInIsSwitchedOff', async () => {
+    features.GOOGLE_LOGIN_ENABLED = false
+    landOn('#accessToken=abc&refreshToken=def&expiresIn=900')
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/logowanie', { replace: true }))
     expect(loginWithTokens).not.toHaveBeenCalled()

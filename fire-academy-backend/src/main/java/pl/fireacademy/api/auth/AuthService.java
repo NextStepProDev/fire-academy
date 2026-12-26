@@ -55,6 +55,11 @@ public class AuthService {
     // Three an hour is more than a person who lost a message to a spam folder will ever need.
     private static final Duration MAIL_QUOTA_WINDOW = Duration.ofHours(1);
     private static final int MAIL_QUOTA_PER_ADDRESS = 3;
+    // Mail to addresses nobody has confirmed: registration, and both flows above while the account is still
+    // unverified. The per-address quota cannot bound it, because whoever registers picks a new address every
+    // time. Half of the relay's daily allowance, so the other half is always left for people who already
+    // have a confirmed account. Far above what the club sees in a day.
+    static final int UNVERIFIED_MAIL_PER_DAY = 250;
     // Grace window after refresh-token rotation: a just-used token stays acceptable this long,
     // so concurrent tabs racing to refresh don't get logged out (they share one refresh token).
     private static final Duration REFRESH_ROTATION_GRACE = Duration.ofSeconds(30);
@@ -74,6 +79,10 @@ public class AuthService {
     private final Cache<String, AtomicInteger> mailQuota = Caffeine.newBuilder()
         .expireAfterWrite(MAIL_QUOTA_WINDOW)
         .maximumSize(10_000)
+        .build();
+
+    private final Cache<String, AtomicInteger> unverifiedMail = Caffeine.newBuilder()
+        .expireAfterWrite(Duration.ofDays(1))
         .build();
 
     public AuthService(
@@ -108,6 +117,10 @@ public class AuthService {
 
         if (userRepository.existsByEmailIgnoreCase(request.email())) {
             throw new IllegalArgumentException(msg.get("auth.email.exists"));
+        }
+        // Before the account is created: one whose verification mail never went out is useless to its owner.
+        if (!claimUnverifiedMail()) {
+            throw new IllegalStateException(msg.get("auth.register.unavailable"));
         }
 
         User user = new User(
@@ -196,8 +209,9 @@ public class AuthService {
             user.incrementFailedLoginAttempts();
             userRepository.save(user);
             if (user.isAccountLocked()) {
+                // Logged, not reported: the caller has just got the password wrong, so telling them about
+                // the lock would confirm that the account exists.
                 log.warn("Account locked due to failed attempts: {}", MailDispatcher.maskAddress(request.email()));
-                throw new IllegalStateException(msg.get("auth.login.locked", user.getRemainingLockoutMinutes()));
             }
             throw new IllegalArgumentException(msg.get("auth.login.invalid"));
         }
@@ -261,7 +275,7 @@ public class AuthService {
             && !user.isEmailVerified()
             && !authTokenRepository.hasRecentUnusedToken(user.getId(), TokenType.EMAIL_VERIFICATION, Instant.now().minus(RESEND_COOLDOWN));
 
-        if (shouldSend && claimMailQuota(request.email())) {
+        if (shouldSend && claimMailQuota(request.email()) && claimUnverifiedMail()) {
             sendVerificationEmail(user);
         }
 
@@ -278,7 +292,8 @@ public class AuthService {
             && user.getPasswordHash() != null
             && !authTokenRepository.hasRecentUnusedToken(user.getId(), TokenType.PASSWORD_RESET, Instant.now().minus(RESEND_COOLDOWN));
 
-        if (shouldSend && claimMailQuota(request.email())) {
+        if (shouldSend && claimMailQuota(request.email())
+                && (user.isEmailVerified() || claimUnverifiedMail())) {
             sendPasswordResetEmail(user);
         }
 
@@ -296,6 +311,16 @@ public class AuthService {
         int used = mailQuota.get(key, k -> new AtomicInteger(0)).incrementAndGet();
         if (used > MAIL_QUOTA_PER_ADDRESS) {
             log.warn("Suppressed an auth e-mail: hourly per-address quota spent for {}", key);
+            return false;
+        }
+        return true;
+    }
+
+    /** Takes one message off the daily allowance shared by all unconfirmed addresses; false means it is spent. */
+    private boolean claimUnverifiedMail() {
+        int used = unverifiedMail.get("all", k -> new AtomicInteger(0)).incrementAndGet();
+        if (used > UNVERIFIED_MAIL_PER_DAY) {
+            log.warn("Suppressed an e-mail to an unverified address: the daily allowance is spent");
             return false;
         }
         return true;

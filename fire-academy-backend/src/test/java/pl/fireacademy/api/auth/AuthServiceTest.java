@@ -309,9 +309,12 @@ class AuthServiceTest {
 
         when(userRepository.findByEmailIgnoreCase("test@example.com")).thenReturn(Optional.of(existingUser));
         when(passwordEncoder.matches("Password123", "encoded-password")).thenReturn(false);
-        when(msg.get(eq("auth.login.locked"), anyLong())).thenReturn("Konto zablokowane");
+        when(msg.get("auth.login.invalid")).thenReturn("Nieprawidłowe dane");
 
-        assertThrows(IllegalStateException.class, () -> authService.login(loginRequest));
+        // The attempt that sets the lock answers like any other wrong password: an unknown address never
+        // gets a lockout notice, so sending one here would confirm that the account exists.
+        var ex = assertThrows(IllegalArgumentException.class, () -> authService.login(loginRequest));
+        assertEquals("Nieprawidłowe dane", ex.getMessage());
         assertTrue(existingUser.isAccountLocked());
     }
 
@@ -560,6 +563,35 @@ class AuthServiceTest {
 
         // Then: they get their mail — one flooded inbox must not lock everyone else out of resets
         verify(authMailService).sendPasswordResetEmail(eq(other), anyString());
+    }
+
+    @Test
+    void shouldStopRegistrationsButNotResetsOnceTheUnverifiedMailAllowanceIsSpent() {
+        when(jwtService.generateSecureToken()).thenReturn("token");
+        when(jwtService.hashToken("token")).thenReturn("hash");
+        when(msg.get(anyString())).thenReturn("Komunikat");
+        when(userRepository.findByEmailIgnoreCase("test@example.com")).thenReturn(Optional.of(existingUser));
+
+        // Given: a script registering a new address every time
+        for (int i = 0; i < AuthService.UNVERIFIED_MAIL_PER_DAY; i++) {
+            authService.register(registerRequest);
+        }
+
+        // When / Then: the next one is refused before an account is created
+        assertThrows(IllegalStateException.class, () -> authService.register(registerRequest));
+        verify(userRepository, times(AuthService.UNVERIFIED_MAIL_PER_DAY)).save(any());
+
+        // ...an unverified account cannot be used to get around it...
+        existingUser.setEmailVerified(false);
+        authService.forgotPassword(new ForgotPasswordRequest("test@example.com"));
+        authService.resendVerification(new ResendVerificationRequest("test@example.com"));
+        verify(authMailService, never()).sendPasswordResetEmail(any(), anyString());
+        verify(authMailService, times(AuthService.UNVERIFIED_MAIL_PER_DAY)).sendVerificationEmail(any(), anyString());
+
+        // ...and a confirmed user still gets their reset link
+        existingUser.setEmailVerified(true);
+        authService.forgotPassword(new ForgotPasswordRequest("test@example.com"));
+        verify(authMailService).sendPasswordResetEmail(eq(existingUser), anyString());
     }
 
     // --- Reset Password ---
