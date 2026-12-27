@@ -51,6 +51,13 @@
 - **Zmiana i reset hasła kasują wszystkie linki resetu** tej osoby, nie tylko użyty (27.12.2026)
 - **Wylogowanie w jednej karcie czyści pozostałe** (`onSessionEndedElsewhere` w `tokenStorage.ts`): zdarzenie
   `storage` liczy się tylko przy usunięciu tokenów, rotacja w innej karcie nie wylogowuje
+- ⚠️ **Odpowiedź na odświeżenie zapisuje się tylko wtedy, gdy w przeglądarce nadal leży token, którym o nią proszono**
+  (`doRefresh` w `client.ts`, 0.5.70). Inaczej odświeżenie w locie logowało z powrotem osobę, która właśnie kliknęła
+  „wyloguj”. Nowszej sesji (inna karta, inna osoba) nie nadpisuje ani nie kończy. Pilnuje `session.test.ts`
+- **Limit błędnych haseł przy zmianie hasła i usuwaniu konta liczy się na zablokowanym wierszu** (`PasswordAttempts`,
+  0.5.70), a sam zapis zmiany sprawdza blokadę jeszcze raz. Trwająca blokada się nie wydłuża
+- **Limit maili liczy się od adresu zapisanego na koncie**, nie wpisanego w formularzu: baza dopasowuje kilka pisowni
+  (np. „ı” bez kropki) do jednego konta i każda miałaby własny limit
 - **Poczta na produkcji wymaga szyfrowania** (`starttls.required` w `application-prod.yml`). Samo `enable` po cichu
   wysyła otwartym tekstem, gdy serwer nie zaproponuje STARTTLS; teraz mail nie wychodzi i zostaje błąd w logu.
   ⚠️ Zmiana dostawcy na port 465 wymaga innego ustawienia. Pilnuje `ProductionMailEncryptionTest`

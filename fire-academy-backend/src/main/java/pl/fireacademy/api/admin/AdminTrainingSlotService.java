@@ -78,9 +78,18 @@ public class AdminTrainingSlotService {
 
     @Transactional(readOnly = true)
     public List<TrainingSlotResponse> getAll(YearMonth month) {
-        String m = month.toString();
-        return slotRepository.findAllActive().stream()
-                .map(s -> toResponse(s, m))
+        var slots = slotRepository.findAllActive();
+        if (slots.isEmpty()) {
+            return List.of();
+        }
+        // Counted for the whole list at once rather than one query per slot. A slot nobody covers is absent.
+        var enrolled = new HashMap<UUID, Long>();
+        for (Object[] row : enrollmentRepository.countCoveringBySlotIds(
+                slots.stream().map(TrainingSlot::getId).toList(), month.toString())) {
+            enrolled.put((UUID) row[0], (Long) row[1]);
+        }
+        return slots.stream()
+                .map(s -> toResponse(s, enrolled.getOrDefault(s.getId(), 0L)))
                 .toList();
     }
 
@@ -630,6 +639,10 @@ public class AdminTrainingSlotService {
     }
 
     private TrainingSlotResponse toResponse(TrainingSlot s, String month) {
+        return toResponse(s, enrollmentRepository.countCovering(s.getId(), month));
+    }
+
+    private TrainingSlotResponse toResponse(TrainingSlot s, long enrolledThisMonth) {
         var et = s.getEventType();
         var instr = s.getInstructor();
         return new TrainingSlotResponse(
@@ -640,7 +653,7 @@ public class AdminTrainingSlotService {
                 s.getDayOfWeek(), s.getStartTime(), s.getEndTime(), s.getPrice(),
                 s.getMaxParticipants(),
                 s.getDisplayOrder(),
-                enrollmentRepository.countCovering(s.getId(), month),
+                enrolledThisMonth,
                 s.isActive(), s.getDeactivatedFrom(), isReactivatable(s), s.getCreatedAt()
         );
     }

@@ -131,6 +131,21 @@ describe('AuthProvider session bootstrap', () => {
   })
 })
 
+describe('AuthProvider and a profile that arrives late', () => {
+  it('shouldNotShowTheAccountAgainWhenItsProfileArrivesAfterTheLogout', async () => {
+    localStorage.clear()
+    saveTokens({ accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900 })
+    let arrive!: (user: unknown) => void
+    getCurrentUser.mockReset().mockReturnValue(new Promise(resolve => { arrive = resolve }))
+    renderProvider()
+
+    clearTokens()
+    await act(async () => arrive({ email: 'trener@fireworkout.pl', preferredLanguage: 'pl' }))
+
+    expect(screen.getByText('anonymous')).toBeInTheDocument()
+  })
+})
+
 /** On a shared computer, signing out in one tab must not leave the account's data on screen in another. */
 describe('AuthProvider and the other tabs', () => {
   const USER = { email: 'trener@fireworkout.pl', preferredLanguage: 'pl' }

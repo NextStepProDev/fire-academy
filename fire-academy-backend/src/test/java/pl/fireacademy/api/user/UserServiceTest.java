@@ -56,6 +56,8 @@ class UserServiceTest {
         user.setPasswordHash("encoded-password");
         user.setRole(UserRole.USER);
         user.markEmailVerified();
+        // The locked read returns whatever the test says the account looks like at that moment.
+        lenient().when(userRepository.findByIdForUpdate(userId)).thenAnswer(call -> userRepository.findById(userId));
     }
 
     @Test
@@ -139,6 +141,24 @@ class UserServiceTest {
             () -> service.changePassword(userId, new ChangePasswordRequest("OldPassword", "NewPassword123")));
         assertEquals("hash-after-reset", afterReset.getPasswordHash());
         verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    /** Many guesses sent at once all pass the first check; the right one must not win once the others locked the account. */
+    @Test
+    void shouldRefuseTheChangeWhenTheAccountWasLockedWhileThePasswordWasBeingChecked() throws Exception {
+        User locked = new User("jan@test.com", "Jan", "Kowalski", "123456789");
+        setId(locked, userId);
+        locked.setPasswordHash("encoded-password");
+        for (int i = 0; i < 5; i++) locked.incrementFailedLoginAttempts();
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user), Optional.of(locked));
+        when(passwordEncoder.matches("OldPassword", "encoded-password")).thenReturn(true);
+        when(passwordEncoder.encode("NewPassword123")).thenReturn("new-encoded");
+        when(msg.get(eq("auth.login.locked"), any())).thenReturn("Konto zablokowane");
+
+        assertThrows(IllegalStateException.class,
+            () -> service.changePassword(userId, new ChangePasswordRequest("OldPassword", "NewPassword123")));
+        assertEquals("encoded-password", locked.getPasswordHash());
+        assertTrue(locked.isAccountLocked());
     }
 
     @Test

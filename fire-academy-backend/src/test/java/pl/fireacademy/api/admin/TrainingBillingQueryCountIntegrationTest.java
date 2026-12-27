@@ -56,6 +56,9 @@ class TrainingBillingQueryCountIntegrationTest extends BaseIntegrationTest {
     /** Deleted slots: nothing at all — every archived member arrives in one query. Was 1 per slot. */
     private static final int ARCHIVE_BUDGET = 0;
 
+    /** Active slots: nothing per slot, the subscriber counts arrive in one query. Was 1 per slot. */
+    private static final int SLOTS_BUDGET = 0;
+
     @Test
     void rosterMustNotCostQueriesPerSubscriber() throws Exception {
         String admin = adminToken();
@@ -159,6 +162,29 @@ class TrainingBillingQueryCountIntegrationTest extends BaseIntegrationTest {
                         + "(1 slot=" + oneSlot + ", 3 slots=" + threeSlots + ")");
     }
 
+    @Test
+    void slotListMustNotCostQueriesPerSlot() throws Exception {
+        String admin = adminToken();
+        UUID first = seedSlot(admin, "Kickboxing");
+        subscribe(admin, first, client(1));
+
+        slots(admin);
+        long oneSlot = countQueries(() -> slots(admin));
+
+        UUID second = seedSlot(admin, "Boks", 2);
+        subscribe(admin, second, client(2));
+        subscribe(admin, second, client(3));
+        seedSlot(admin, "Zapasy", 3);
+        long threeSlots = countQueries(() -> slots(admin));
+
+        assertEquals(List.of(1, 2, 0), JsonPath.read(slots(admin), "$[*].enrolledThisMonth"));
+        long perSlot = (threeSlots - oneSlot) / 2;
+        assertTrue(perSlot <= SLOTS_BUDGET,
+                "the slot list must count its subscribers in one go — "
+                        + perSlot + " queries per extra slot "
+                        + "(1 slot=" + oneSlot + ", 3 slots=" + threeSlots + ")");
+    }
+
     // --- seeding -------------------------------------------------------------------------------
 
     /** The first three Mondays of the subscription month — three cancellable sessions of one slot. */
@@ -181,6 +207,13 @@ class TrainingBillingQueryCountIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(delete("/api/admin/training-slots/" + slotId)
                         .header("Authorization", "Bearer " + admin))
                 .andExpect(status().is2xxSuccessful());
+    }
+
+    private String slots(String admin) throws Exception {
+        return mockMvc.perform(get("/api/admin/training-slots?month=" + SUBSCRIPTION_MONTH)
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
     }
 
     private String overview(String admin) throws Exception {

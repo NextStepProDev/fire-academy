@@ -215,12 +215,16 @@ public class UserService {
     /**
      * The account as it is now, inside the caller's transaction. The password was checked against an
      * earlier read, so a reset that landed in between must win: whoever knew the old one is refused.
+     * So must a lock: of many guesses sent at once, the right one may not pass after the others used up the limit.
      */
     private User reloadWithSamePassword(User checked) {
-        User current = userRepository.findById(checked.getId())
+        User current = userRepository.findByIdForUpdate(checked.getId())
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
         if (!Objects.equals(current.getPasswordHash(), checked.getPasswordHash())) {
             throw new IllegalArgumentException(msg.get("user.password.invalid"));
+        }
+        if (current.getPasswordHash() != null && current.isAccountLocked()) {
+            throw new IllegalStateException(msg.get("auth.login.locked", current.getRemainingLockoutMinutes()));
         }
         return current;
     }

@@ -73,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       setIsLoading(true)
       const currentUser = await authApi.getCurrentUser()
+      if (!hasTokens()) return   // signed out while the profile was on its way
       setUser(currentUser)
       syncLanguage(currentUser.preferredLanguage)
     } catch (error) {
@@ -94,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!hasTokens()) return
     authApi.getCurrentUser()
       .then(currentUser => {
+        if (!hasTokens()) return   // signed out while the profile was on its way
         setUser(currentUser)
         syncLanguage(currentUser.preferredLanguage)
       })
