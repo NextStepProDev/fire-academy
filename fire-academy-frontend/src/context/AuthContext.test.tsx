@@ -1,11 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { useEffect, type ReactNode } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
-    i18n: { language: 'pl', changeLanguage: () => {} },
+    i18n: { language: 'pl', changeLanguage: () => {}, t: (key: string) => key },
   }),
 }))
 
@@ -16,7 +17,8 @@ vi.mock('../api/client', () => ({
     logout: () => {},
   },
 }))
-vi.mock('../api/auth', () => ({ loginUser: vi.fn() }))
+const loginUser = vi.fn()
+vi.mock('../api/auth', () => ({ loginUser: () => loginUser() }))
 
 import { AuthProvider, useAuth } from './AuthContext'
 import { ToastProvider } from './ToastContext'
@@ -35,13 +37,14 @@ function Probe() {
   return <span>{user ? `user:${user.email}` : 'anonymous'}</span>
 }
 
-function renderProvider() {
+function renderProvider(extra?: ReactNode) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <AuthProvider>
           <Probe />
+          {extra}
         </AuthProvider>
       </ToastProvider>
     </QueryClientProvider>,
@@ -163,5 +166,36 @@ describe('AuthProvider and the other tabs', () => {
     storageEvent('p1_refresh_token', 'refresh-2')
 
     expect(screen.getByText('user:trener@fireworkout.pl')).toBeInTheDocument()
+  })
+})
+
+/** A session can break off without a logout (the profile call never got through), and then nothing was cleared. */
+describe('AuthProvider and the next person', () => {
+  const TOKENS = { accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900 }
+
+  beforeEach(() => {
+    localStorage.clear()
+    loginUser.mockReset().mockResolvedValue(TOKENS)
+    getCurrentUser.mockReset().mockResolvedValue({ email: 'nowa@fireworkout.pl', preferredLanguage: 'pl' })
+  })
+
+  afterEach(() => localStorage.clear())
+
+  it.each(['password', 'tokens'])('shouldForgetThePreviousAccountsDataWhenSigningInWith %s', async (how) => {
+    let auth: ReturnType<typeof useAuth> | undefined
+    function Capture() {
+      const value = useAuth()
+      useEffect(() => { auth = value })
+      return null
+    }
+    const queryClient = renderProvider(<Capture />)
+    queryClient.setQueryData(['user', 'weight'], [82])
+
+    await act(async () => {
+      await (how === 'password' ? auth!.login('nowa@fireworkout.pl', 'x') : auth!.loginWithTokens(TOKENS))
+    })
+
+    expect(screen.getByText('user:nowa@fireworkout.pl')).toBeInTheDocument()
+    expect(queryClient.getQueryData(['user', 'weight'])).toBeUndefined()
   })
 })

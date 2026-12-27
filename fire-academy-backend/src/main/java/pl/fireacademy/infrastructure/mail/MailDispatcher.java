@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /**
  * A shared point for sending HTML emails with retries (best-effort). Called from the {@code @Async}
- * methods of the mail services, so the retry loop runs on the {@code mailExecutor} pool thread and does not block
+ * methods of the mail services, so the retry loop runs on a mail pool thread and does not block
  * the user's request.
  * <p>
  * Transient SMTP errors (a brief Gmail unavailability, network) are the most common — a few spaced-out attempts
