@@ -71,12 +71,54 @@ class ImageOptimizerTest {
     }
 
     @Test
+    void shouldRefuseADeepColourPngWhoseBytesDoNotFitTheHeap() throws IOException {
+        // 24 MPx is inside the pixel cap, but at 16 bits a channel it decodes to ~192 MB. A file of
+        // under 200 KB used to end the process this way, from any ordinary account.
+        byte[] bomb = pngClaiming(6_000, 4_000, 16, 6);
+
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> neverDecoding().optimize(new ByteArrayInputStream(bomb), ".png"));
+        assertTrue(e.getMessage().contains("wymiary"));
+    }
+
+    @Test
+    void shouldRefuseAPictureThatIsOneEnormousRow() throws IOException {
+        // The PNG reader keeps three buffers of one whole row next to the picture, so a 24 MPx image
+        // one pixel high costs four times what its size says.
+        byte[] bomb = pngClaiming(24_000_000, 1, 8, 0);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> neverDecoding().optimize(new ByteArrayInputStream(bomb), ".png"));
+    }
+
+    @Test
+    void shouldCountDecodedBytesByColourDepth() throws IOException {
+        assertEquals(1_000_000L, ImageOptimizer.readDecodedBytes(pngClaiming(1_000, 1_000, 8, 0)), "8-bit grey");
+        assertEquals(3_000_000L, ImageOptimizer.readDecodedBytes(pngClaiming(1_000, 1_000, 8, 2)), "8-bit RGB");
+        assertEquals(4_000_000L, ImageOptimizer.readDecodedBytes(pngClaiming(1_000, 1_000, 8, 6)), "8-bit RGBA");
+        assertEquals(8_000_000L, ImageOptimizer.readDecodedBytes(pngClaiming(1_000, 1_000, 16, 6)), "16-bit RGBA");
+        assertEquals(1_440_000L, ImageOptimizer.readDecodedBytes(createTestImage(800, 600)), "JPEG");
+    }
+
+    @Test
+    void shouldAcceptAnOrdinarySixteenBitPng() throws IOException {
+        // The limit is on memory, not on the format: a deep-colour picture of a normal size is fine.
+        var image = new BufferedImage(200, 100, BufferedImage.TYPE_USHORT_GRAY);
+        var baos = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", baos);
+
+        assertTrue(optimizer.optimize(new ByteArrayInputStream(baos.toByteArray()), ".png").decoded());
+    }
+
+    @Test
     void shouldStillTakeAFullFrameCameraExport() {
         // The cap has to sit above the photographs the club actually uploads — 6000×4000 is a normal
         // camera export, and the gallery would be the poorer for refusing it. Asserted against the
         // constant rather than by building one: a real 24 MPx image costs ~96 MB to prove a number.
         assertTrue(6_000L * 4_000L <= ImageOptimizer.MAX_PIXELS,
                 "a full-frame camera export must stay inside the cap");
+        assertTrue(6_000L * 4_000L * 3 <= ImageOptimizer.MAX_DECODED_BYTES,
+                "and so must its three bytes a pixel once decoded");
     }
 
     @Test
@@ -137,6 +179,10 @@ class ImageOptimizerTest {
      * this is what an upload designed to be expensive looks like.
      */
     private static byte[] pngClaiming(int width, int height) throws IOException {
+        return pngClaiming(width, height, 8, 2);
+    }
+
+    private static byte[] pngClaiming(int width, int height, int bitDepth, int colourType) throws IOException {
         var image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         var baos = new ByteArrayOutputStream();
         ImageIO.write(image, "png", baos);
@@ -144,13 +190,24 @@ class ImageOptimizerTest {
 
         // Layout: 8-byte signature, then the IHDR chunk — 4 length, 4 type, then width and height.
         int ihdrData = 8 + 4 + 4;
-        ByteBuffer.wrap(png).putInt(ihdrData, width).putInt(ihdrData + 4, height);
+        ByteBuffer.wrap(png).putInt(ihdrData, width).putInt(ihdrData + 4, height)
+                .put(ihdrData + 8, (byte) bitDepth).put(ihdrData + 9, (byte) colourType);
 
         // The reader checks the chunk CRC, computed over the type and the data.
         var crc = new CRC32();
         crc.update(png, ihdrData - 4, 4 + 13);
         ByteBuffer.wrap(png).putInt(ihdrData + 13, (int) crc.getValue());
         return png;
+    }
+
+    /** Fails instead of allocating when a check lets a bomb through. */
+    private static ImageOptimizer neverDecoding() {
+        return new ImageOptimizer() {
+            @Override
+            protected BufferedImage decode(byte[] bytes) {
+                throw new AssertionError("a bomb must be refused before it is decoded");
+            }
+        };
     }
 
     private byte[] createTestImage(int width, int height) throws IOException {

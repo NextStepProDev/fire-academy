@@ -9,6 +9,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBuffer;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,22 +26,38 @@ public class ImageOptimizer {
      * Ceiling on the decoded picture, checked BEFORE any pixels are read.
      * <p>
      * Byte size says nothing about decode cost: a heavily compressed 1 MB JPEG can describe a
-     * 12000x12000 image, and {@code ImageIO.read} would then allocate roughly 4 bytes per pixel —
-     * ~576 MB inside a container capped at 384 MB. One request would be enough to get the backend
+     * 12000x12000 image, and {@code ImageIO.read} would then allocate 3 bytes per pixel —
+     * ~432 MB inside a container capped at 384 MB. One request would be enough to get the backend
      * OOM-killed. The header carries the dimensions, so the size can be settled without decoding.
      * <p>
-     * The number is arithmetic, not taste. The heap is 55% of a 384 MB container, so ~211 MB; at
-     * 4 bytes a pixel this cap costs ~96 MB for the decoded image, plus the source bytes (≤10 MB)
-     * and the encoder's output. That fits with the rest of the application still running — and only
-     * because {@link #decodePermits} guarantees it is paid once at a time. The two belong together:
-     * the previous 40 MPx allowed ~160 MB per request, so a single upload took most of the heap and
-     * two concurrent ones ended the process (the JVM runs with {@code ExitOnOutOfMemoryError}).
+     * Pixels alone do not bound memory; {@link #MAX_DECODED_BYTES} does that.
      * <p>
      * 24 MPx is 6000×4000 — a full-frame camera export passes, a phone photo passes several times
      * over. Anything above that is not a picture somebody wanted to show, it is a picture somebody
      * wanted us to decode.
      */
     static final long MAX_PIXELS = 24_000_000L;
+
+    /**
+     * Ceiling on the memory the decoded picture takes, also settled from the header.
+     * <p>
+     * Pixels differ in cost: a JPEG takes 3 bytes each, an RGBA PNG 4, a 16-bit RGBA PNG 8. Counting
+     * only pixels let a 187 KB PNG decode to 192 MB and end the process.
+     * <p>
+     * The number is arithmetic, not taste. The picture is one array, so it has to fit into the old
+     * generation in one piece: two thirds of a ~222 MB heap (55% of a 384 MB container) is ~148 MB, and
+     * the running application keeps 50–60 MB of it. The 96 MB that 4 bytes a pixel used to allow did not
+     * fit beside 60 MB; 72 MB does, and it is exactly a 24 MPx JPEG. It holds only because
+     * {@link #decodePermits} guarantees it is paid once at a time (the JVM runs with
+     * {@code ExitOnOutOfMemoryError}).
+     */
+    static final long MAX_DECODED_BYTES = MAX_PIXELS * 3;
+
+    /**
+     * Longest side accepted. The PNG reader holds several buffers of one full row on top of the picture;
+     * with a sane width they are noise, for a picture one pixel high they are each as big as the picture.
+     */
+    static final int MAX_SIDE = 20_000;
 
     /**
      * How many uploads may hold decoded pixels at once, and how long the next one waits its turn.
@@ -93,7 +110,7 @@ public class ImageOptimizer {
     }
 
     /**
-     * Runs the body under a decode permit, so the heap arithmetic on {@link #MAX_PIXELS} holds for
+     * Runs the body under a decode permit, so the heap arithmetic on {@link #MAX_DECODED_BYTES} holds for
      * the process and not merely for one request.
      * <p>
      * The permit is taken before the bytes are read into memory: everything expensive — the source
@@ -125,9 +142,10 @@ public class ImageOptimizer {
 
         // Dimensions first, from the header alone. Decoding a bomb to find out how big it is would
         // be the very allocation this check exists to prevent.
-        long pixels = readPixelCount(originalBytes);
-        if (pixels > MAX_PIXELS) {
-            log.debug("Rejected an upload declaring {} pixels (max {})", pixels, MAX_PIXELS);
+        Header header = readHeader(originalBytes);
+        if (header.pixels() > MAX_PIXELS || header.longestSide() > MAX_SIDE
+                || header.decodedBytes() > MAX_DECODED_BYTES) {
+            log.debug("Rejected an upload declaring {}", header);
             throw new IllegalArgumentException("Obraz ma zbyt duże wymiary");
         }
 
@@ -189,34 +207,62 @@ public class ImageOptimizer {
         return ImageIO.read(new ByteArrayInputStream(bytes));
     }
 
+    /** What the header claims. All zeros when no reader recognises the bytes, or the header is broken. */
+    private record Header(int width, int height, long decodedBytes) {
+        static final Header UNKNOWN = new Header(0, 0, 0);
+
+        long pixels() {
+            return (long) width * height;
+        }
+
+        int longestSide() {
+            return Math.max(width, height);
+        }
+    }
+
     /**
      * Width × height straight from the file header, without decoding a single pixel.
      * <p>
      * Package-private rather than private so the test can prove the number comes from the header:
      * a file that claims 400 MPx in twenty bytes must be measured without those pixels ever
      * existing, which is the whole reason the check runs before {@link #decode}.
-     *
-     * @return 0 when no reader recognises the bytes — WebP takes this path, and so does a damaged
-     *         file; both are settled later by the signature check and the decode attempt.
      */
     static long readPixelCount(byte[] bytes) throws IOException {
+        return readHeader(bytes).pixels();
+    }
+
+    /** Memory the decoded picture would take, from the header alone. */
+    static long readDecodedBytes(byte[] bytes) throws IOException {
+        return readHeader(bytes).decodedBytes();
+    }
+
+    private static Header readHeader(byte[] bytes) throws IOException {
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             if (in == null) {
-                return 0;
+                return Header.UNKNOWN;
             }
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) {
-                return 0;
+                return Header.UNKNOWN;
             }
             ImageReader reader = readers.next();
             try {
-                reader.setInput(in);
-                return (long) reader.getWidth(0) * reader.getHeight(0);
+                // Same flags as ImageIO.read. Without ignoreMetadata the PNG reader would inflate every
+                // compressed text block here, which is a memory bomb of its own.
+                reader.setInput(in, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                // The first type is the one ImageIO.read decodes into.
+                var samples = reader.getImageTypes(0).next().getSampleModel();
+                long bytesPerPixel = (long) samples.getNumDataElements()
+                        * (DataBuffer.getDataTypeSize(samples.getDataType()) / 8);
+                return new Header(width, height, (long) width * height * bytesPerPixel);
             } catch (IOException | RuntimeException e) {
                 // A header too broken to state its own size. Not our call to make here — the decode
-                // attempt below turns it into the same 400 as every other damaged upload.
+                // attempt asks the same reader the same questions, fails the same way, and turns it
+                // into the same 400 as every other damaged upload.
                 log.debug("Could not read image dimensions from header: {}", e.getMessage());
-                return 0;
+                return Header.UNKNOWN;
             } finally {
                 reader.dispose();
             }
