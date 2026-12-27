@@ -7,11 +7,19 @@ import org.springframework.data.repository.query.Param;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface TrainingRefundRepository extends JpaRepository<TrainingRefund, UUID> {
 
     boolean existsByEnrollmentIdAndSessionDate(UUID enrollmentId, LocalDate sessionDate);
+
+    /** Whether the subscription has any refund at all, open or settled: such a row must not be deleted. */
+    boolean existsByEnrollmentId(UUID enrollmentId);
+
+    /** The subscription a refund hangs off, as a value: it has to be locked before the refund itself is read. */
+    @Query("SELECT r.enrollment.id FROM TrainingRefund r WHERE r.id = :id")
+    Optional<UUID> findEnrollmentIdOf(@Param("id") UUID id);
 
     /** Total surplus a subscription has available as credit: refunds settled as CREDITED. */
     @Query("SELECT COALESCE(SUM(r.amount), 0) FROM TrainingRefund r "

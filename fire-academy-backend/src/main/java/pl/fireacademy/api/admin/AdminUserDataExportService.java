@@ -93,7 +93,8 @@ public class AdminUserDataExportService {
     private static final String SUBSCRIPTIONS_SQL = """
         SELECT te.id, et.name AS zajecia, s.day_of_week AS dzien_tygodnia, s.start_time AS godzina_od,
                s.end_time AS godzina_do, s.price AS cena_miesieczna, te.start_month AS od_miesiaca,
-               te.end_month AS do_miesiaca, te.billable_from AS rozliczane_od, te.created_at AS zapisano
+               te.end_month AS do_miesiaca, te.billable_from AS rozliczane_od,
+               te.removed_from AS wypisano_od, te.created_at AS zapisano
         FROM training_enrollments te
         JOIN training_slots s ON s.id = te.slot_id
         JOIN event_types et ON et.id = s.event_type_id

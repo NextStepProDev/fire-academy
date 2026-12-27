@@ -1,4 +1,4 @@
-# Decyzje projektowe — treningi (V24–V42) + niezmienniki kalendarza 1:1
+# Decyzje projektowe — treningi (V24–V44) + niezmienniki kalendarza 1:1
 
 Uzasadnienia migracji od V24 w górę: **dlaczego** schemat wygląda tak, a nie inaczej.
 Wyprowadzone z `CLAUDE.md`, żeby nie obciążać kontekstu każdej sesji — `MIGRATIONS.md` ma
@@ -48,6 +48,32 @@ lipiec nie" nie powstaje.
 
 Testy: `TrainingCreditServiceTest` / `AdminTrainingRefundServiceTest` /
 `AdminTrainingEnrollmentServiceTest` (jednostkowe, niezależne od zegara).
+
+### V44 — rejestr zwrotów nie gubi należności (2026-12-27)
+
+Audyt znalazł sześć dróg, którymi należność znikała albo wychodziła za niska jako skutek uboczny:
+
+1. **Wypisanie kasowało otwarte zwroty.** Warunek hard-delete pytał tylko o zwroty utworzone *w tej chwili*
+   i o saldo CREDITED. Zwrot za zajęcia odwołane wcześniej leciał kaskadą. Teraz: jakikolwiek zwrot
+   (także rozliczony) = zapis zostaje w archiwum.
+2. **To samo wypisanie wysłane dwa razy** kasowało to, co utworzyło pierwsze. Teraz 409
+   (`trainingenrollment.already.removed`), chyba że data jest **wcześniejsza** niż poprzednia — wtedy dopisuje
+   brakujące zwroty.
+3. **Sufit zwrotu liczył samą gotówkę** (`amount`). Miesiąc opłacony nadpłatą miał sufit 0, a nadpłata to też
+   pieniądze klienta. Sufit = `TrainingPayment.getCollectedValue()` = `amount + credit_applied`.
+4. **Cofnięcie dnia wolnego / odwołania / dezaktywacji** kasowało zwroty osób wypisanych (`removed_from`)
+   i zwroty ze skasowanego slotu. Data wraca do kalendarza, ale nie do tych osób → zwrot zostaje.
+5. **Usunięcie konta** meldowało organizatorowi tylko aktywne zapisy i bez otwartych zwrotów. Teraz czyta
+   wszystkie; miesiąc pomniejsza o zarejestrowane w nim zwroty, żeby nic nie policzyć dwa razy.
+6. **Dwa rozliczenia tego samego zwrotu naraz** (gotówka w jednej karcie, nadpłata w drugiej) przechodziły oba.
+
+**Jedna blokada na cały rejestr: wiersz subskrypcji.** Płatność, rozliczenie i cofnięcie zwrotu, rezygnacja,
+wypisanie i usunięcie konta biorą `findByIdForUpdate` (albo `findAllByUserForUpdate`, zawsze po `id`, żeby dwie
+transakcje się nie zakleszczyły) **przed** pierwszym odczytem — encja już wczytana trzyma stare wartości.
+
+Wypisanie tylko **skraca** subskrypcję: zakończona wcześniej nie wraca do życia przez przesunięcie `end_month`.
+
+Testy: `TrainingRefundLedgerIntegrationTest`.
 
 ### V26 — snapshot kwoty + audyt przedprodukcyjny (2026-07-03)
 

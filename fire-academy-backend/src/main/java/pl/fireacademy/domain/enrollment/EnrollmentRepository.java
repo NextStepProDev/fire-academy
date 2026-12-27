@@ -1,6 +1,8 @@
 package pl.fireacademy.domain.enrollment;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -24,5 +26,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
 
     List<Enrollment> findByUserIdOrderByCreatedAtDesc(UUID userId);
 
-    Optional<Enrollment> findByIdAndUserId(UUID id, UUID userId);
+    /** The user's own reservation, held until the transaction ends, so that cancelling twice at once mails once. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM Enrollment e WHERE e.id = :id AND e.user.id = :userId")
+    Optional<Enrollment> findOwnForUpdate(@Param("id") UUID id, @Param("userId") UUID userId);
 }

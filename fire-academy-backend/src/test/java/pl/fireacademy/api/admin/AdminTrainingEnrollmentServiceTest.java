@@ -53,7 +53,7 @@ class AdminTrainingEnrollmentServiceTest {
         var current = YearMonth.now();
         var te = mock(TrainingEnrollment.class);
         when(te.getId()).thenReturn(id);
-        when(enrollments.findById(id)).thenReturn(Optional.of(te));
+        when(enrollments.findByIdForUpdate(id)).thenReturn(Optional.of(te));
         when(payments.findPaidMonths(id)).thenReturn(List.of(current.toString(), current.plusMonths(1).toString()));
         when(payments.findByEnrollmentIdAndYearMonth(id, current.toString())).thenReturn(Optional.of(paidRow()));
 
@@ -67,7 +67,7 @@ class AdminTrainingEnrollmentServiceTest {
         var current = YearMonth.now();
         var te = mock(TrainingEnrollment.class);
         when(te.getId()).thenReturn(id);
-        when(enrollments.findById(id)).thenReturn(Optional.of(te));
+        when(enrollments.findByIdForUpdate(id)).thenReturn(Optional.of(te));
         when(payments.findPaidMonths(id)).thenReturn(List.of(current.toString()));
         when(payments.findByEnrollmentIdAndYearMonth(id, current.toString())).thenReturn(Optional.of(paidRow()));
 
@@ -84,7 +84,7 @@ class AdminTrainingEnrollmentServiceTest {
         var current = YearMonth.now();
         var te = mock(TrainingEnrollment.class);
         when(te.getId()).thenReturn(id);
-        when(enrollments.findById(id)).thenReturn(Optional.of(te));
+        when(enrollments.findByIdForUpdate(id)).thenReturn(Optional.of(te));
         when(payments.findPaidMonths(id)).thenReturn(List.of(current.toString()));
         when(payments.findByEnrollmentIdAndYearMonth(id, current.toString())).thenReturn(Optional.of(paidRow()));
         when(refundService.hasSettledForMonth(id, current)).thenReturn(true);

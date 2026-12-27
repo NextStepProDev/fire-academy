@@ -47,6 +47,12 @@ public class TrainingEnrollment {
     @Column(name = "billable_from")
     private LocalDate billableFrom;
 
+    // The day the organizer removed this subscriber; NULL when they never did. Paid sessions from that day on
+    // are owed back, whatever later happens to the sessions themselves. See TrainingRefundService#refundsToRevert.
+    @Nullable
+    @Column(name = "removed_from")
+    private LocalDate removedFrom;
+
     @Column(name = "expiry_notified", nullable = false)
     private boolean expiryNotified = false;
 
@@ -70,6 +76,11 @@ public class TrainingEnrollment {
         return startMonth.compareTo(m) <= 0 && (endMonth == null || endMonth.compareTo(m) >= 0);
     }
 
+    /** Whether the organizer removed this subscriber on or before the given day. */
+    public boolean isRemovedBy(LocalDate date) {
+        return removedFrom != null && !removedFrom.isAfter(date);
+    }
+
     public UUID getId() { return id; }
     public TrainingSlot getSlot() { return slot; }
     public User getUser() { return user; }
@@ -79,6 +90,8 @@ public class TrainingEnrollment {
     public Instant getCreatedAt() { return createdAt; }
     @Nullable public LocalDate getBillableFrom() { return billableFrom; }
     public void setBillableFrom(@Nullable LocalDate billableFrom) { this.billableFrom = billableFrom; }
+    @Nullable public LocalDate getRemovedFrom() { return removedFrom; }
+    public void setRemovedFrom(@Nullable LocalDate removedFrom) { this.removedFrom = removedFrom; }
     public boolean isExpiryNotified() { return expiryNotified; }
     public void setExpiryNotified(boolean expiryNotified) { this.expiryNotified = expiryNotified; }
 }

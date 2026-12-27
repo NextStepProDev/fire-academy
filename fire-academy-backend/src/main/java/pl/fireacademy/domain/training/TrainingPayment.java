@@ -75,6 +75,12 @@ public class TrainingPayment {
     public YearMonth getYearMonth() { return YearMonth.parse(yearMonth); }
     public BigDecimal getCreditApplied() { return creditApplied; }
     @org.jspecify.annotations.Nullable public BigDecimal getAmount() { return amount; }
+    /**
+     * What this month is worth to the subscriber: the cash collected plus the surplus it absorbed, which is their
+     * own earlier overpayment. The ceiling for refunds. NULL only on legacy rows without a frozen amount.
+     */
+    @org.jspecify.annotations.Nullable
+    public BigDecimal getCollectedValue() { return amount != null ? amount.add(creditApplied) : null; }
     public boolean isPinned() { return pinned; }
     public Instant getCreatedAt() { return createdAt; }
 }

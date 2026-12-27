@@ -71,9 +71,16 @@ public class TrainingRefundService {
                 && !slot.getDeactivatedFrom().isAfter(date);
     }
 
-    /** Refunds that would actually come back to life when the {@code undone} closure is reversed. */
+    /**
+     * Refunds that would actually come back to life when the {@code undone} closure is reversed.
+     * <p>
+     * Two things keep a refund owed even though the date itself reopens: the slot was deleted for good, or the
+     * organizer took this subscriber off the training by that day. Neither has the person back at the session.
+     */
     private List<TrainingRefund> refundsToRevert(List<TrainingRefund> refunds, ClosureCause undone) {
         return refunds.stream()
+                .filter(r -> !r.getEnrollment().getSlot().isDeleted())
+                .filter(r -> !r.getEnrollment().isRemovedBy(r.getSessionDate()))
                 .filter(r -> !closedByOtherCause(r.getEnrollment().getSlot(), r.getSessionDate(), undone))
                 .toList();
     }
@@ -156,12 +163,13 @@ public class TrainingRefundService {
                 continue;
             }
             // Safety net: whatever combination of closures led here, refunds for one paid month must never
-            // exceed what that month's payment actually collected (a frozen payment.amount is the ceiling;
-            // legacy rows without one, pre-V26, are left uncapped since there is nothing to cap against).
-            if (payment.getAmount() != null) {
+            // exceed what that month's payment actually collected: the frozen amount plus the surplus it
+            // absorbed, which is the subscriber's own money too. Legacy rows without an amount, pre-V26, are
+            // left uncapped since there is nothing to cap against.
+            if (payment.getCollectedValue() != null) {
                 var alreadyRefunded = refundedSoFarByEnrollment
                         .getOrDefault(te.getId(), java.math.BigDecimal.ZERO);
-                if (alreadyRefunded.add(slot.getPrice()).compareTo(payment.getAmount()) > 0) {
+                if (alreadyRefunded.add(slot.getPrice()).compareTo(payment.getCollectedValue()) > 0) {
                     continue;
                 }
             }
@@ -174,12 +182,12 @@ public class TrainingRefundService {
      * refund for every paid session on or after that date that the subscriber will no longer attend — one session's
      * price each. Mirrors {@link #registerForSlotSession}: only months already paid count, a date already closed by
      * another mechanism owes nothing (it was never part of the live bill), and the per-month total can never exceed
-     * what that month's payment actually collected (frozen {@code payment.amount} as the ceiling). In the effective
+     * what that month's payment actually collected ({@code payment.collectedValue} as the ceiling). In the effective
      * month only sessions from the removal date on are refunded (already-attended ones stay paid); whole later paid
      * months are refunded in full.
      *
-     * @return how many refunds were created — 0 means nothing was paid ahead, so the caller can hard-delete the
-     *         subscription instead of keeping it as an archived record that anchors the refunds.
+     * @return how many refunds were created now. 0 does NOT mean nothing is owed: a session cancelled earlier
+     *         already has its refund and is skipped here.
      */
     @Transactional
     public int registerForEnrollmentRemoval(TrainingEnrollment te, LocalDate effectiveFrom, @Nullable String label) {
@@ -206,8 +214,8 @@ public class TrainingRefundService {
                 if (refundRepository.existsByEnrollmentIdAndSessionDate(te.getId(), date)) {
                     continue;
                 }
-                if (payment != null && payment.getAmount() != null
-                        && refundedSoFar.add(slot.getPrice()).compareTo(payment.getAmount()) > 0) {
+                if (payment != null && payment.getCollectedValue() != null
+                        && refundedSoFar.add(slot.getPrice()).compareTo(payment.getCollectedValue()) > 0) {
                     break;   // no room left in what this month collected
                 }
                 refundRepository.save(new TrainingRefund(te, date, slot.getPrice(), TrainingRefund.TYPE_SESSION, label));

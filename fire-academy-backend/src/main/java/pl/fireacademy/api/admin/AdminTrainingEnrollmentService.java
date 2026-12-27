@@ -126,7 +126,7 @@ public class AdminTrainingEnrollmentService {
      */
     @Transactional
     public void setStartDate(UUID enrollmentId, SetStartRequest request) {
-        var te = enrollmentRepository.findById(enrollmentId)
+        var te = enrollmentRepository.findByIdForUpdate(enrollmentId)
                 .orElseThrow(() -> new NotFoundException(msg.get("trainingenrollment.not.found")));
         var startDate = request.startDate();
         if (startDate != null && !YearMonth.from(startDate).equals(te.getStartMonth())) {
@@ -190,20 +190,25 @@ public class AdminTrainingEnrollmentService {
     /**
      * Removes a subscriber, effective {@code effectiveFrom} (defaults to today; may be backdated within the
      * subscription). Every paid session from that date on that the subscriber will no longer attend is registered as
-     * a pending refund the organizer resolves later in the "Zwroty" tab. If nothing was paid ahead — no refund arises
-     * and no surplus credit is owed — the subscription is hard-deleted and leaves no trace on the user's history
-     * (the old behaviour). Otherwise it is kept as an ended record (it has to anchor the refunds / the credit) and
-     * simply stops covering the months after the removal, freeing the spot going forward.
+     * a pending refund the organizer resolves later in the "Zwroty" tab. A subscription that never had a refund,
+     * neither now nor before, is hard-deleted and leaves no trace on the user's history. Otherwise it is kept as an
+     * ended record (it has to anchor the refunds / the credit) and simply stops covering the months after the
+     * removal, freeing the spot going forward.
+     * <p>
+     * Repeating a removal is refused unless it moves the date back, which registers the extra sessions.
      */
     @Transactional
     public void remove(UUID enrollmentId, @Nullable LocalDate effectiveFrom) {
-        var te = enrollmentRepository.findById(enrollmentId)
+        var te = enrollmentRepository.findByIdForUpdate(enrollmentId)
                 .orElseThrow(() -> new NotFoundException(msg.get("trainingenrollment.not.found")));
         var today = LocalDate.now();
         var effective = effectiveFrom != null ? effectiveFrom : today;
         // Immediate effect or backdated within the subscription — never a future date, never before it started.
         if (effective.isAfter(today) || effective.isBefore(te.getStartMonth().atDay(1))) {
             throw new IllegalArgumentException(msg.get("trainingenrollment.remove.date.invalid"));
+        }
+        if (te.isRemovedBy(effective)) {
+            throw new IllegalStateException(msg.get("trainingenrollment.already.removed"));
         }
         var user = te.getUser();
         var info = slotInfo(te.getSlot());
@@ -227,7 +232,11 @@ public class AdminTrainingEnrollmentService {
         if (effective.isAfter(today)) {
             throw new IllegalArgumentException(msg.get("trainingenrollment.remove.date.invalid"));
         }
-        var enrollments = enrollmentRepository.findActiveByUser(userId, YearMonth.now().toString());
+        enrollmentRepository.findAllByUserForUpdate(userId);
+        // One already taken off by that day still covers its last month, so it is listed here; nothing is left to do.
+        var enrollments = enrollmentRepository.findActiveByUser(userId, YearMonth.now().toString()).stream()
+                .filter(te -> !te.isRemovedBy(effectiveFor(te, effective)))
+                .toList();
         if (enrollments.isEmpty()) {
             throw new NotFoundException(msg.get("trainingenrollment.not.found"));
         }
@@ -235,7 +244,7 @@ public class AdminTrainingEnrollmentService {
         var lines = new ArrayList<TrainingMailService.SessionLine>();
         var totalRefund = BigDecimal.ZERO;
         for (var te : enrollments) {
-            var eff = effective.isBefore(te.getStartMonth().atDay(1)) ? te.getStartMonth().atDay(1) : effective;
+            var eff = effectiveFor(te, effective);
             var slot = te.getSlot();
             lines.add(new TrainingMailService.SessionLine(slot.getEventType().getName(),
                     slot.getStartTime(), slot.getEndTime()));
@@ -246,9 +255,15 @@ public class AdminTrainingEnrollmentService {
                 totalRefund.signum() > 0 ? totalRefund : null);
     }
 
+    /** The removal date as it applies to this training: nobody can be removed from before it even began. */
+    private static LocalDate effectiveFor(TrainingEnrollment te, LocalDate effective) {
+        var start = te.getStartMonth().atDay(1);
+        return effective.isBefore(start) ? start : effective;
+    }
+
     /**
      * Ends one subscription effective {@code effective}: registers refunds for its paid, unused sessions and keeps it
-     * as an archived record, or hard-deletes it when nothing is owed. Does not send any e-mail — the caller decides
+     * as an archived record, or hard-deletes it when it has no refund at all. Does not send any e-mail — the caller decides
      * whether to notify per-training or with one grouped message. Returns the money refunded for this training (0 when
      * nothing was owed), so a bulk caller can sum a grouped total.
      */
@@ -257,9 +272,10 @@ public class AdminTrainingEnrollmentService {
         var price = te.getSlot().getPrice();
         var refundAmount = price != null ? price.multiply(BigDecimal.valueOf(refunds)) : BigDecimal.ZERO;
 
-        // Nothing paid ahead and no surplus owed → hard-delete: the row (and its past payment rows) cascades away
-        // entirely, leaving no trace.
-        if (refunds == 0 && creditService.availableBalance(te.getId()).signum() == 0) {
+        // Nothing was ever owed → hard-delete: the row (and its past payment rows) cascades away entirely, leaving
+        // no trace. Asking about NEW refunds alone is not enough: a session cancelled earlier has its refund already,
+        // and the cascade would take that open debt with it. A settled one stays too, as the record of the payout.
+        if (refunds == 0 && !refundRepository.existsByEnrollmentId(te.getId())) {
             enrollmentRepository.delete(te);
             return refundAmount;
         }
@@ -271,9 +287,14 @@ public class AdminTrainingEnrollmentService {
         boolean attendedPartOfMonth = billing.billableSessionDates(te, fromMonth, fromMonth.atDay(1)).stream()
                 .anyMatch(d -> d.isBefore(effective));
         var endMonth = attendedPartOfMonth ? fromMonth : fromMonth.minusMonths(1);
+        // A removal only ever shortens: one that ended earlier must not start covering this month again.
+        if (te.getEndMonth() != null && te.getEndMonth().isBefore(endMonth)) {
+            endMonth = te.getEndMonth();
+        }
         // Never end before the subscription started (a removal on/before its very first session leaves the start
         // month as the minimal valid span) — the period check constraint requires end_month >= start_month.
         te.setEndMonth(endMonth.isBefore(te.getStartMonth()) ? te.getStartMonth() : endMonth);
+        te.setRemovedFrom(effective);
         te.setExpiryNotified(true);   // the daily scheduler must not also send a generic "subscription expired" mail
         return refundAmount;
     }
@@ -480,7 +501,7 @@ public class AdminTrainingEnrollmentService {
 
     @Transactional
     public void setPayment(UUID enrollmentId, SetPaymentRequest request) {
-        var te = enrollmentRepository.findById(enrollmentId)
+        var te = enrollmentRepository.findByIdForUpdate(enrollmentId)
                 .orElseThrow(() -> new NotFoundException(msg.get("trainingenrollment.not.found")));
         // A per-slot roster toggle targets one specific training deliberately → pin it so a later whole-month
         // revert leaves it alone; only this same toggle can clear it.
@@ -494,6 +515,7 @@ public class AdminTrainingEnrollmentService {
      */
     @Transactional
     public void payUserMonth(UUID userId, YearMonth month, boolean paid) {
+        enrollmentRepository.findAllByUserForUpdate(userId);
         var enrollments = enrollmentRepository.findCoveringByUserAndMonth(userId, month.toString());
         for (var te : enrollments) {
             applyPayment(te, month, paid, false);

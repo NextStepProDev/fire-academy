@@ -199,7 +199,9 @@ public class TrainingEnrollmentService {
 
     @Transactional
     public void cancel(UUID userId, UUID enrollmentId) {
-        var te = enrollmentRepository.findById(enrollmentId)
+        // Locked, so a second click waits and then finds the subscription already ended or gone, and so a month
+        // the organizer is marking as paid at this moment is seen by the paid-months check below.
+        var te = enrollmentRepository.findByIdForUpdate(enrollmentId)
                 .orElseThrow(() -> new NotFoundException(msg.get("trainingenrollment.not.found")));
         if (!te.getUser().getId().equals(userId)) {
             throw new NotFoundException(msg.get("trainingenrollment.not.found"));
@@ -230,7 +232,8 @@ public class TrainingEnrollmentService {
         YearMonth activeUntil;
         if (startsInFuture) {
             // A CREDITED refund's surplus would cascade-delete along with the enrollment, taking the money owed
-            // with it — same guard as the admin's hard-delete path.
+            // with it — same guard as the admin's hard-delete path. An open refund needs no check of its own: it
+            // exists only while its month is paid, and a paid month has been refused just above.
             if (creditService.availableBalance(te.getId()).signum() > 0) {
                 throw new IllegalStateException(msg.get("trainingenrollment.cancel.credit"));
             }
@@ -256,15 +259,16 @@ public class TrainingEnrollmentService {
 
     /**
      * Account deletion removes the user's training subscriptions (freeing their spots) — tell the organizer
-     * which ones, exactly like a regular cancellation would. Call BEFORE the account is deleted. The active
-     * subscriptions are deleted here explicitly: they are managed in this persistence context, and leaving
-     * them to the DB-level ON DELETE CASCADE would fail the flush (stale reference to the deleted user);
-     * ended/archived ones are never loaded, so the cascade handles those. No-op without subscriptions.
+     * which ones, exactly like a regular cancellation would. Call BEFORE the account is deleted. ALL of the
+     * person's subscriptions are read, because an ended one, or one on a deleted slot, can still hold a refund or
+     * a surplus. They are deleted here explicitly: they are managed in this persistence context, and leaving
+     * them to the DB-level ON DELETE CASCADE would fail the flush (stale reference to the deleted user).
+     * No-op without subscriptions.
      */
     @Transactional
     public void closeSubscriptionsBeforeAccountDeletion(UUID userId) {
         var current = YearMonth.now();
-        var enrollments = enrollmentRepository.findActiveByUser(userId, current.toString());
+        var enrollments = enrollmentRepository.findAllByUserForUpdate(userId);
         if (enrollments.isEmpty()) {
             return;
         }
@@ -274,10 +278,15 @@ public class TrainingEnrollmentService {
 
         for (var te : enrollments) {
             var slot = te.getSlot();
-            long takenAfter = Math.max(0, enrollmentRepository.countCovering(slot.getId(), current.toString()) - 1);
-            trainingMail.sendAdminEnrollmentNotification(false,
-                    user.getFirstName() + " " + user.getLastName(), user.getEmail(), slotInfo(slot),
-                    periodLabel(te.getStartMonth(), te.getEndMonth()), takenAfter, slot.getMaxParticipants());
+            boolean active = !slot.isDeleted()
+                    && (te.getEndMonth() == null || !te.getEndMonth().isBefore(current));
+            if (active) {
+                long takenAfter = Math.max(0,
+                        enrollmentRepository.countCovering(slot.getId(), current.toString()) - 1);
+                trainingMail.sendAdminEnrollmentNotification(false,
+                        user.getFirstName() + " " + user.getLastName(), user.getEmail(), slotInfo(slot),
+                        periodLabel(te.getStartMonth(), te.getEndMonth()), takenAfter, slot.getMaxParticipants());
+            }
             // Read BEFORE the rows go: the payments and the refund ledger hang off the subscription
             // and cascade away with it.
             owed = owed.add(collectUnsettled(te, current, unsettled));
@@ -293,14 +302,17 @@ public class TrainingEnrollmentService {
 
     /**
      * What this subscription takes with it when the account goes: months already paid for that will
-     * not be attended, plus any surplus credit nobody spent.
+     * not be attended, refunds the organizer has not settled yet, and any surplus credit nobody spent.
      * <p>
      * {@code cancel} above refuses to leave exactly this behind — "money collected, no service, no
      * refund trace" — and the organizer's own removal registers proper refunds for it. Deleting an
      * account can do neither: the account has to go, and the refund rows would go with it. So the
      * obligation is reported instead of recorded, in a mail that reaches the organizer only.
      * <p>
-     * Months before the current one are attended and settled; they are not listed.
+     * Months before the current one are attended and settled; they are not listed. Neither are the months of a
+     * subscription that already stopped (the organizer removed the person, or deleted the slot): there every
+     * paid session nobody will attend has a refund of its own, and listing the month would count it twice. For
+     * the same reason a listed month is reduced by the refunds already registered in it.
      *
      * @return the total added to {@code into}, so the caller can sum across subscriptions
      */
@@ -309,24 +321,36 @@ public class TrainingEnrollmentService {
         String trainingName = te.getSlot().getEventType().getName();
         var sum = BigDecimal.ZERO;
 
-        for (String paidMonth : paymentRepository.findPaidMonths(te.getId())) {
+        boolean stopped = te.getRemovedFrom() != null || te.getSlot().isDeleted();
+        for (String paidMonth : stopped ? List.<String>of() : paymentRepository.findPaidMonths(te.getId())) {
             var month = YearMonth.parse(paidMonth);
             if (month.isBefore(current)) {
                 continue;
             }
-            // The frozen amount is what was actually collected; the live bill is the only figure
+            // The frozen value is what was actually collected; the live bill is the only figure
             // available for rows predating V26, which never stored one. Read as a value, not as an
             // entity: the subscription is about to be deleted, and a TrainingPayment sitting in the
             // persistence context would still reference it at the next flush.
-            var amount = paymentRepository.findPaidAmount(te.getId(), paidMonth)
+            var collected = paymentRepository.findCollectedValue(te.getId(), paidMonth)
                     .orElseGet(() -> billing.amount(te, month));
-            if (amount == null || amount.signum() <= 0) {
+            if (collected == null) {
+                continue;
+            }
+            var amount = collected.subtract(refundRepository.sumForEnrollmentAndMonth(te.getId(), paidMonth));
+            if (amount.signum() <= 0) {
                 continue;
             }
             into.add(new TrainingMailService.UnsettledLine(trainingName,
                     msg.get("email.training.admin.unsettled.month"),
                     TrainingMailService.monthLabel(month), amount));
             sum = sum.add(amount);
+        }
+
+        var pending = refundRepository.sumPendingForEnrollment(te.getId());
+        if (pending.signum() > 0) {
+            into.add(new TrainingMailService.UnsettledLine(trainingName,
+                    msg.get("email.training.admin.unsettled.refund"), "", pending));
+            sum = sum.add(pending);
         }
 
         var credit = creditService.availableBalance(te.getId());
