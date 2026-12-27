@@ -69,6 +69,9 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 - Klasa ze `@Scheduled` **nie może** deklarować `@Transactional` na innej metodzie — samowywołanie omija proxy i adnotacja milczy. Pilnuje `SchedulerTransactionArchTest`.
 - Poszerzenie zakresu danych zdrowotnych = **nowa zgoda** (wyzerowanie `training_consent_at`), nie dopisek do listy.
 
+**Zapisy i usuwanie konta (RODO)**
+- Każda ścieżka, która tworzy zapis na wydarzenie, zaczyna od `userRepository.findByIdForUpdate`, tak samo jak `EnrollmentErasureService`. Zwykłe `findById` pozwala zapisowi wejść między odczyt a skasowanie konta i zostawia dane osobowe bez właściciela. Pilnuje `EnrollmentErasureIntegrationTest`.
+
 **Prywatne notatki właściciela → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md)**
 - Notatka **nigdy** nie jedzie w istniejącym DTO — także jako sam `hasNote`. Typ jest nieosiągalny poza `domain/adminnote` i `api/admin/note`; pilnują tego dwa testy z przeciwnych stron.
 - Kasowanie notatki **omija** bramkę `is_athlete` (odczyt i zapis nie omijają). Zdjęcie flagi nie może uwięzić cudzych danych bez ścieżki usunięcia.
@@ -128,9 +131,9 @@ CLAUDE.md · API.md · MIGRATIONS.md · DECISIONS-SECURITY.md · DECISIONS-TRAIN
 
 ## Baza danych — Flyway
 
-**Obecny stan: V44 (wszystko na `main`). Kolejna migracja: V45.**
+**Obecny stan: V45 (wszystko na `main`). Kolejna migracja: V46.**
 
-Pełna historia V1–V44 z opisem każdej zmiany → [`MIGRATIONS.md`](MIGRATIONS.md).
+Pełna historia V1–V45 z opisem każdej zmiany → [`MIGRATIONS.md`](MIGRATIONS.md).
 Uzasadnienia decyzji treningowych (V24–V39) → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md).
 
 ---

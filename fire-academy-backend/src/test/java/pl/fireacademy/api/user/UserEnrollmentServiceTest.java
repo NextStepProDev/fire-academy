@@ -67,7 +67,7 @@ class UserEnrollmentServiceTest {
 
     @Test
     void shouldEnrollSuccessfully() {
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdForUpdate(eventId)).thenReturn(Optional.of(activeEvent));
         when(enrollmentRepository.existsByEventIdAndUserId(eventId, userId)).thenReturn(false);
         when(enrollmentRepository.countByEventId(eventId)).thenReturn(3L);
@@ -85,7 +85,7 @@ class UserEnrollmentServiceTest {
     @Test
     void shouldThrowWhenPrivacyNotAccepted() {
         user.setPrivacyAcceptedAt(null);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(msg.get("enrollment.privacy.required")).thenReturn("Zaakceptuj politykę");
 
         var ex = assertThrows(IllegalStateException.class,
@@ -97,7 +97,7 @@ class UserEnrollmentServiceTest {
     @Test
     void shouldThrowWhenUserHasNoPhone() {
         user.setPhone(null);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(msg.get("enrollment.phone.required")).thenReturn("Uzupełnij telefon");
 
         var ex = assertThrows(IllegalStateException.class,
@@ -109,7 +109,7 @@ class UserEnrollmentServiceTest {
     @Test
     void shouldThrowWhenEventInactive() {
         activeEvent.setActive(false);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdForUpdate(eventId)).thenReturn(Optional.of(activeEvent));
         when(msg.get("enrollment.event.inactive")).thenReturn("Zamknięte");
 
@@ -123,7 +123,7 @@ class UserEnrollmentServiceTest {
         setId(soon, eventId);
         soon.setStartTime(LocalTime.now().plusHours(1));
         soon.setActive(true);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdForUpdate(eventId)).thenReturn(Optional.of(soon));
         when(msg.get("enrollment.too.late")).thenReturn("Za późno");
 
@@ -133,7 +133,7 @@ class UserEnrollmentServiceTest {
 
     @Test
     void shouldThrowWhenDuplicate() {
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdForUpdate(eventId)).thenReturn(Optional.of(activeEvent));
         when(enrollmentRepository.existsByEventIdAndUserId(eventId, userId)).thenReturn(true);
         when(msg.get("enrollment.duplicate")).thenReturn("Już zapisany");
@@ -145,7 +145,7 @@ class UserEnrollmentServiceTest {
 
     @Test
     void shouldThrowWhenEventFull() {
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdForUpdate(eventId)).thenReturn(Optional.of(activeEvent));
         when(enrollmentRepository.existsByEventIdAndUserId(eventId, userId)).thenReturn(false);
         when(enrollmentRepository.countByEventId(eventId)).thenReturn(6L);

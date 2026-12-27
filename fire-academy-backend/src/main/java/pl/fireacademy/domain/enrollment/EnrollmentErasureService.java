@@ -3,6 +3,7 @@ package pl.fireacademy.domain.enrollment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.fireacademy.domain.event.Event;
+import pl.fireacademy.domain.user.UserRepository;
 
 import java.util.List;
 import java.util.UUID;
@@ -19,13 +20,19 @@ import java.util.UUID;
 public class EnrollmentErasureService {
 
     private final EnrollmentRepository enrollmentRepository;
+    private final UserRepository userRepository;
 
-    public EnrollmentErasureService(EnrollmentRepository enrollmentRepository) {
+    public EnrollmentErasureService(EnrollmentRepository enrollmentRepository, UserRepository userRepository) {
         this.enrollmentRepository = enrollmentRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional
     public ErasureResult eraseForUser(UUID userId) {
+        // The account row first. Every enrollment path takes the same lock, so a sign-up in progress either
+        // finishes before the read below and is erased with the rest, or finds no account. Without it, it could
+        // land between that read and the delete, and the FK would leave its personal data behind with no owner.
+        userRepository.findByIdForUpdate(userId);
         // Current = future/ongoing → deleted (the spot returns to the pool);
         // archived (past) → anonymized. The same split as the reservation views.
         var split = EnrollmentTimeline.split(enrollmentRepository.findByUserIdOrderByCreatedAtDesc(userId));

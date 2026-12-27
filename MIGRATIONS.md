@@ -1,10 +1,10 @@
 # Fire Academy — migracje bazy (Flyway)
 
-> Wydzielone z `CLAUDE.md`. Pełna historia V1–V44. Uzasadnienia decyzji treningowych → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md).
+> Wydzielone z `CLAUDE.md`. Pełna historia V1–V45. Uzasadnienia decyzji treningowych → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md).
 
 ## Baza Danych — Flyway
 
-**Obecny stan: V44 (wszystko na `main`). Kolejna migracja: V45.**
+**Obecny stan: V45 (wszystko na `main`). Kolejna migracja: V46.**
 > ℹ️ Migracje treningowe zostały przenumerowane z V12–V15 na **V20–V23** po rebasie na main (2026-06-21). Luka V12–V15 nie jest już zarezerwowana.
 > ℹ️ V29–V38 (kalendarz 1:1 + waga + cele wagowe + zadania + zgoda RODO) zostały scalone do `main` 2026-08-02 wraz z resztą gałęzi treningowej.
 
@@ -51,6 +51,7 @@
 | V42 | indeksy pod zapytania, które ich nie miały: `training_refunds.session_date` (trzy zapytania filtrują po niej, a unikat `(enrollment_id, session_date)` ma ją jako **drugą** kolumnę, więc żadne z nich go nie użyje), `training_comments.author_id` (FK bez indeksu, czytany przy kasowaniu konta, żeby odpiąć zdjęcia zostawione w cudzym wątku) i `training_calendar_reads.athlete_id` (drugi człon PK — wymazanie planu osoby robiło pełny skan). **Dług, nie awaria**: przy dzisiejszej skali skan jest szybszy niż indeks. Dodane, bo każda z tych tabel rośnie bez sufitu, a moment, w którym skan przestaje być darmowy, nikomu się nie zgłasza |
 | V43 | godziny w `personal_trainings` i `training_deletions` **+1 h**: przy `hibernate.jdbc.time_zone: UTC` i JVM na Europe/Warsaw (od deployu 09.07.2026) Hibernate zapisywał 18:00 jako 17:00. Encje wiążą teraz zwykły `TIME` (`@JdbcType(LocalTimeJdbcType.class)`). **Tylko te dwie tabele** — sprawdzone na prodzie: `events` zapisane przed 09.07 (JVM na UTC, bez przesunięcia), `training_slots` wstawione jednym SQL-em (dane testowe); obie miały w bazie dobrą godzinę, a na ekranie o godzinę za późną. Reguła „utworzone po deployu” zepsułaby sloty |
 | V44 | training_enrollments.removed_from — dzień, od którego organizator wypisał osobę z treningu (NULL = nie wypisywał). Bez tej daty cofnięcie dnia wolnego kasowało zwrot należny osobie wypisanej, bo wyglądał jak zwrot za ten dzień wolny. **Bez backfillu**: na prodzie nie było wtedy ani jednego zwrotu |
+| V45 | Anonimizacja zapisów sprzed V17 (bez konta, `user_id IS NULL`) na wydarzenia, które się odbyły. Nic innego do nich nie sięgało: ani usunięcie konta, ani eksport RODO. Te same wartości co `Enrollment.anonymize()`. **Nieodwracalne**; na prodzie 5 wierszy |
 
 > 📖 **Pełne uzasadnienia V24–V39 → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md).** Tam leży „dlaczego" (bezpieczniki rozliczeń, kolejność płatności, kontrakty pól, testy pilnujące każdej reguły). Czytaj przed zmianą w danym obszarze.
 

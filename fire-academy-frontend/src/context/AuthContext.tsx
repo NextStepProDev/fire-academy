@@ -57,6 +57,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  /** The account and everything fetched as it: on a shared computer the next person must not see it. */
+  const forgetAccount = useCallback(() => {
+    setUser(null)
+    queryClient.clear()
+  }, [queryClient])
+
   /** Reload on demand (exposed as refreshUser) — shows the spinner, unlike the mount load below. */
   const fetchUser = useCallback(async () => {
     if (!hasTokens()) {
@@ -70,11 +76,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(currentUser)
       syncLanguage(currentUser.preferredLanguage)
     } catch (error) {
-      endSessionOnlyIfRejected(error, () => setUser(null))
+      endSessionOnlyIfRejected(error, forgetAccount)
     } finally {
       setIsLoading(false)
     }
-  }, [syncLanguage])
+  }, [syncLanguage, forgetAccount])
 
   /**
    * The initial load. It repeats the body of fetchUser above rather than calling it, and that is not
@@ -92,53 +98,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         syncLanguage(currentUser.preferredLanguage)
       })
       .catch(error => {
-        endSessionOnlyIfRejected(error, () => setUser(null))
+        endSessionOnlyIfRejected(error, forgetAccount)
       })
       .finally(() => setIsLoading(false))
-  }, [syncLanguage])
+  }, [syncLanguage, forgetAccount])
 
   useEffect(() => {
     const handler = () => {
       clearTokens()
-      setUser(null)
-      queryClient.clear()
+      forgetAccount()
       showToast(i18nRef.current.t('sessionExpired', { ns: 'errors' }), 'error')
     }
     window.addEventListener('auth:session-expired', handler)
     return () => window.removeEventListener('auth:session-expired', handler)
-  }, [queryClient, showToast])
+  }, [forgetAccount, showToast])
 
   // Signed out in another tab: this one must not keep showing the account's data.
-  useEffect(() => onSessionEndedElsewhere(() => {
-    setUser(null)
-    queryClient.clear()
-  }), [queryClient])
+  useEffect(() => onSessionEndedElsewhere(forgetAccount), [forgetAccount])
 
   const login = useCallback(async (email: string, password: string) => {
     const tokens = await apiLogin({ email, password })
     saveTokens(tokens)
+    queryClient.clear()   // a session that broke off without a logout may have left another account's data
     const currentUser = await authApi.getCurrentUser()
     setUser(currentUser)
     syncLanguage(currentUser.preferredLanguage)
     showToast(i18nRef.current.t('loggedIn', { ns: 'auth' }))
     return currentUser
-  }, [syncLanguage, showToast])
+  }, [queryClient, syncLanguage, showToast])
 
   const loginWithTokens = useCallback(async (tokens: AuthTokens) => {
     saveTokens(tokens)
+    queryClient.clear()   // a session that broke off without a logout may have left another account's data
     const currentUser = await authApi.getCurrentUser()
     setUser(currentUser)
     syncLanguage(currentUser.preferredLanguage)
     showToast(i18nRef.current.t('loggedIn', { ns: 'auth' }))
     return currentUser
-  }, [syncLanguage, showToast])
+  }, [queryClient, syncLanguage, showToast])
 
   const logout = useCallback(() => {
     authApi.logout()
-    setUser(null)
-    queryClient.clear()
+    forgetAccount()
     showToast(i18nRef.current.t('loggedOut', { ns: 'auth' }))
-  }, [queryClient, showToast])
+  }, [forgetAccount, showToast])
 
   const value = useMemo<AuthContextType>(() => ({
     user,

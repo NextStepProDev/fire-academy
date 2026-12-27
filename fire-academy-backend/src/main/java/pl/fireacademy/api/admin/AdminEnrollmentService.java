@@ -55,7 +55,8 @@ public class AdminEnrollmentService {
         var event = eventRepository.findById(request.eventId())
                 .orElseThrow(() -> new NotFoundException(msg.get("event.not.found")));
 
-        var user = userRepository.findById(request.userId())
+        // Locked against the account being deleted meanwhile, see EnrollmentErasureService.eraseForUser.
+        var user = userRepository.findByIdForUpdate(request.userId())
                 .orElseThrow(() -> new NotFoundException(msg.get("enrollment.user.not.found")));
 
         if (enrollmentRepository.existsByEventIdAndUserId(event.getId(), user.getId())) {

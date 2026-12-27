@@ -79,7 +79,7 @@ class AdminEnrollmentServiceTest {
         AdminEnrollRequest request = new AdminEnrollRequest(eventId, userId, "Admin note");
 
         when(eventRepository.findById(eventId)).thenReturn(Optional.of(event));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(enrollmentRepository.save(any(Enrollment.class))).thenAnswer(inv -> {
             Enrollment e = inv.getArgument(0);
             setId(e, UUID.randomUUID());
@@ -103,7 +103,7 @@ class AdminEnrollmentServiceTest {
         AdminEnrollRequest request = new AdminEnrollRequest(eventId, userId, null);
 
         when(eventRepository.findById(eventId)).thenReturn(Optional.of(event));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(noPhone));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(noPhone));
         when(enrollmentRepository.save(any(Enrollment.class))).thenAnswer(inv -> {
             Enrollment e = inv.getArgument(0);
             setId(e, UUID.randomUUID());
@@ -164,7 +164,7 @@ class AdminEnrollmentServiceTest {
     void shouldThrowWhenAdminEnrollDuplicate() {
         AdminEnrollRequest request = new AdminEnrollRequest(eventId, userId, null);
         when(eventRepository.findById(eventId)).thenReturn(Optional.of(event));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(enrollmentRepository.existsByEventIdAndUserId(eventId, userId)).thenReturn(true);
         when(msg.get("enrollment.already.exists")).thenReturn("Już zapisana");
 
