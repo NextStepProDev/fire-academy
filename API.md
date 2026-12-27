@@ -80,15 +80,24 @@ Nginx wykrywa crawlery (Facebook, WhatsApp, Twitter itp.) i proxy detail pages d
 > **Super-admin** = e-mail z `ADMIN_EMAIL` (`AdminEmailConfig.isAdminEmail`). `GET /api/user/me` zwraca flagę `superAdmin` (front pokazuje przyciski nadania i odebrania uprawnień admina tylko jemu). Maile admin→user: `AdminUserMailService` (logo Fire Academy, podpis „Pozdrawiam, Fire Academy", temat bez HTML-escape).
 
 > ⚠️ **Wysyłka do wielu odbiorców zawsze jako JEDNO zadanie na `mailCampaignExecutor`, nigdy jedno zadanie na osobę.**
-> `mailExecutor` (2–4 wątki, kolejka 100, domyślna `AbortPolicy`) wozi maile **transakcyjne**: weryfikację
-> konta, reset hasła, potwierdzenia zapisu. Rozrzucenie kampanii po tej puli robi dwie szkody naraz —
-> obóz na 60 osób ustawia reset hasła za sześćdziesięcioma wiadomościami z ponowieniami SMTP, a powyżej
-> ~104 odbiorców pula **rzuca `TaskRejectedException` w wołającego**: 500 u admina, część ludzi już
-> powiadomiona, licznik „wysłano do N” nigdy nie wraca. Dwie ścieżki masowe i obie muszą trzymać ten
-> kształt: `AdminUserMailService.sendCampaign` (newsletter) i `EnrollmentMailService.sendBulkEventCampaign`
-> (wiadomość do uczestników terminu — ta **miała to źle** do 0.5.19). Odbiorcy są spłaszczani do zwykłych
-> wartości **wewnątrz transakcji**, przed granicą `@Async`. Wejścia per-odbiorca celowo nie ma: gdyby
-> została, błąd byłby nadal dostępny.
+> Trzy pule (`AsyncConfig`): `authMailExecutor` (weryfikacja, reset hasła — własne wątki, żeby nic przed nimi
+> nie stało), `mailExecutor` (mail o czyimś pojedynczym zapisie) i `mailCampaignExecutor` (grupy; 2 wątki, żeby
+> „dziś zajęcia odwołane” nie czekało na koniec newslettera). Rozrzucenie grupy po `mailExecutor` zapycha jego
+> kolejkę (100), a co się nie zmieści, **przepada z wpisem `MAIL_DELIVERY_FAILED`**. Celowo nie rzuca wyjątku:
+> do 27.12.2026 pełna kolejka cofała cudzy zapis, a w nocnym schedulerze wygaśnięć całą partię.
+>
+> Ścieżki grupowe: `AdminUserMailService.sendCampaign`, `AuthMailService.sendVerificationReminders`,
+> `EnrollmentMailService.sendBulkEventCampaign` / `sendEventModifications` / `sendEventCancellations` oraz
+> siedem metod grupowych `TrainingMailService` (zmiana, usunięcie i dezaktywacja slotu, odwołane zajęcia, dzień
+> wolny, dzień instruktora, wygasłe zapisy). Odbiorcy są spłaszczani do zwykłych wartości **wewnątrz transakcji**,
+> przed granicą `@Async`. Metody na jedną osobę celowo **nie są publiczne**.
+>
+> **Budżety dobowe** (Gmail przyjmuje ok. 500): 150 na niepotwierdzone adresy (`AuthService`), 200 na
+> powiadomienia (`BrandedMailSender.sendNotice`), reszta zostaje na resety i wysyłkę organizatora. Po wyczerpaniu
+> powiadomienia mail jest pomijany (`MAIL_NOTICES_EXHAUSTED` w logu), a zapis przechodzi. Liczniki są w pamięci.
+>
+> **SMTP ma limity czasu** (10 s połączenie, 30 s odpowiedź). Domyślnie klient czeka bez końca i serwer, który
+> zamilkł, blokował wątek na stałe.
 
 > ⚠️ **Szkielet HTML maila istnieje w JEDNYM miejscu — `BrandedMailSender`.** Wszystkie cztery serwisy (`AuthMailService`, `AdminUserMailService`, `EnrollmentMailService`, `TrainingMailService`) renderują przez niego; nie dopisuj lokalnego szablonu „bo tylko ten jeden mail jest inny". Trzy z czterech miały własne kopie tego samego szkieletu (te same kolory, ta sama ramka 600px, ta sama stopka) — nic się nie psuło i na tym polegał problem: przestylowanie wymagało znalezienia czterech kopii, a pominięta oznaczała klasę maili wyglądającą inaczej. Wybór logo robi `category` (CAMP → Fire Camp, reszta → Fire Academy); maile bez sekcji (konto, wiadomości organizatora) wołają `academyTemplate(...)`, żeby nie udawać kategorii, której nie mają. Flaga `signOff` jest istotna: `EnrollmentMailService` i `AdminUserMailService` wołają z `false`, bo podpis mają wklejony we własną treść — przełączenie na wariant automatyczny dokleiłoby im drugi. `SharedMailTemplateTest` pilnuje, że każdy serwis wypuszcza wspólną ramkę.
 

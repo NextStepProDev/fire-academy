@@ -19,35 +19,55 @@ public class AsyncConfig {
 
     private static final Logger log = LoggerFactory.getLogger(AsyncConfig.class);
 
+    /** Mail about one person's own action: bookings, cancellations, welcome, notices to the organizer. */
     @Bean("mailExecutor")
     public Executor mailExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(4);
-        executor.setQueueCapacity(100);
-        executor.setThreadNamePrefix("mail-");
-        executor.setTaskDecorator(loggingDecorator());
+        return mailPool("mail-", 2, 4, 100);
+    }
+
+    /**
+     * Mail somebody is waiting for in order to get in: verification and password reset. Its own threads and queue,
+     * so that no amount of other mail, and no slow delivery of it, stands in front of them.
+     */
+    @Bean("authMailExecutor")
+    public Executor authMailExecutor() {
+        return mailPool("mail-auth-", 2, 2, 100);
+    }
+
+    /**
+     * Mail to a group: the newsletter, and every change that concerns all participants. One action is ONE task
+     * looping over its recipients, so memory stays flat (one MimeMessage at a time per thread) and the pools
+     * above are never flooded. Two threads, so that "today's session is cancelled" does not wait for a newsletter
+     * to finish. The queue counts actions, not people; should it ever fill up, the caller sends the mail itself
+     * rather than losing it.
+     */
+    @Bean("mailCampaignExecutor")
+    public Executor mailCampaignExecutor() {
+        ThreadPoolTaskExecutor executor = pool("mail-campaign-", 2, 2, 100);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
         return executor;
     }
 
     /**
-     * Dedicated single-thread executor for bulk campaigns (admin broadcast/newsletter). A campaign runs as ONE
-     * task looping over recipients sequentially, so memory stays flat (one MimeMessage at a time) and the shared
-     * {@code mailExecutor} — which carries transactional mail (enrollments, cancellations, auth) — is never
-     * flooded or starved by a large send. Campaigns serialize behind each other; CallerRunsPolicy means a send
-     * submitted while the small queue is full runs on the caller thread instead of being rejected mid-campaign.
+     * A full queue drops the mail and says so. The default policy throws into whoever submitted it, which is a
+     * transaction in progress: a stranger's burst of bookings would then fail somebody else's registration.
      */
-    @Bean("mailCampaignExecutor")
-    public Executor mailCampaignExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(4);
-        executor.setThreadNamePrefix("mail-campaign-");
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
-        executor.setTaskDecorator(loggingDecorator());
+    private ThreadPoolTaskExecutor mailPool(String name, int core, int max, int queue) {
+        ThreadPoolTaskExecutor executor = pool(name, core, max, queue);
+        executor.setRejectedExecutionHandler((task, pool) ->
+                log.error("MAIL_DELIVERY_FAILED: the {} queue is full, a mail was dropped", name));
         executor.initialize();
+        return executor;
+    }
+
+    private ThreadPoolTaskExecutor pool(String name, int core, int max, int queue) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(core);
+        executor.setMaxPoolSize(max);
+        executor.setQueueCapacity(queue);
+        executor.setThreadNamePrefix(name);
+        executor.setTaskDecorator(loggingDecorator());
         return executor;
     }
 

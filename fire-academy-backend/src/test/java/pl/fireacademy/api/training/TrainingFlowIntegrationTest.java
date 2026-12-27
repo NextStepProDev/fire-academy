@@ -92,6 +92,27 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
             .andReturn().getResponse().getContentAsString();
     }
 
+    private boolean onlyTheUser(List<TrainingMailService.Recipient> recipients) {
+        return recipients.size() == 1 && USER_EMAIL.equals(recipients.getFirst().email());
+    }
+
+    /** The one mail about that cancelled session, to the one person signed up. */
+    private TrainingMailService.SessionCancellation sessionCancellation(LocalDate date) {
+        ArgumentCaptor<List<TrainingMailService.SessionCancellation>> sent = ArgumentCaptor.captor();
+        verify(trainingMail).sendSessionCancellations(sent.capture(), any(), eq(date));
+        assertEquals(1, sent.getValue().size());
+        return sent.getValue().getFirst();
+    }
+
+    /** The one grouped mail about the instructor's cancelled day, to the one person signed up. */
+    private TrainingMailService.DayCancellation instructorDayCancellation(LocalDate date) {
+        ArgumentCaptor<List<TrainingMailService.DayCancellation>> sent = ArgumentCaptor.captor();
+        verify(trainingMail).sendInstructorDayCancellations(sent.capture(), eq("Anna Trener"), eq(date));
+        assertEquals(1, sent.getValue().size());
+        assertEquals(USER_EMAIL, sent.getValue().getFirst().email());
+        return sent.getValue().getFirst();
+    }
+
     private void enroll(String token, UUID slotId, String body) throws Exception {
         mockMvc.perform(post("/api/user/training-slots/" + slotId + "/enroll")
                 .header("Authorization", "Bearer " + token)
@@ -503,7 +524,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"eventTypeId\":\"" + etId + "\",\"dayOfWeek\":1,\"startTime\":\"09:00\",\"maxParticipants\":8}"))
             .andExpect(status().isOk());
-        verify(trainingMail).sendSlotModification(eq(USER_EMAIL), anyString(), any(), any());
+        verify(trainingMail).sendSlotModifications(argThat(this::onlyTheUser), any(), any());
     }
 
     @Test
@@ -586,7 +607,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$[0].participants[0].firstName").value("User"))
             .andExpect(jsonPath("$[0].participants[0].email").exists());
 
-        verify(trainingMail).sendSlotDeletion(eq(USER_EMAIL), anyString(), any());
+        verify(trainingMail).sendSlotDeletions(argThat(this::onlyTheUser), any());
     }
 
     @Test
@@ -605,7 +626,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
                 .content("{\"sessionDate\":\"" + date + "\"}"))
             .andExpect(status().isCreated());
 
-        verify(trainingMail).sendSessionCancelled(eq(USER_EMAIL), anyString(), any(), eq(date), any());
+        assertEquals(USER_EMAIL, sessionCancellation(date).email());
 
         mockMvc.perform(get("/api/public/training-slots").param("month", month))
             .andExpect(status().isOk())
@@ -646,7 +667,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
                 .content("{\"from\":\"" + LocalDate.now() + "\"}"))
             .andExpect(status().isOk());
 
-        verify(trainingMail).sendSlotDeactivation(eq(USER_EMAIL), anyString(), any(), eq(LocalDate.now()));
+        verify(trainingMail).sendSlotDeactivations(argThat(this::onlyTheUser), any(), eq(LocalDate.now()));
 
         mockMvc.perform(get("/api/public/training-slots").param("month", CURRENT))
             .andExpect(status().isOk())
@@ -699,7 +720,8 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
 
         var reloaded = trainingEnrollmentRepository.findById(te.getId()).orElseThrow();
         org.junit.jupiter.api.Assertions.assertTrue(reloaded.isExpiryNotified());
-        verify(trainingMail).sendSubscriptionExpired(eq(USER_EMAIL), anyString(), any());
+        verify(trainingMail).sendSubscriptionExpirations(argThat(
+                list -> list.size() == 1 && USER_EMAIL.equals(list.getFirst().email())));
     }
 
     @Test
@@ -931,7 +953,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
 
         // No "don't come" email for a past session — it already happened; only the refund is created.
         verify(trainingMail, org.mockito.Mockito.never())
-                .sendSessionCancelled(eq(USER_EMAIL), anyString(), any(), any(), any());
+                .sendSessionCancellations(any(), any(), any());
     }
 
     @Test
@@ -1412,7 +1434,8 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$[0].label").value("Test wolne"));
 
         // The paid subscriber gets ONE grouped "day off" email listing their cancelled session(s) that day.
-        verify(trainingMail).sendDayOffCancellation(eq(USER_EMAIL), anyString(), eq(date), any(), any(), any());
+        verify(trainingMail).sendDayOffCancellations(argThat(
+                list -> list.size() == 1 && USER_EMAIL.equals(list.getFirst().email())), eq(date), any());
     }
 
     @Test
@@ -1507,10 +1530,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
                 .content("{\"sessionDate\":\"" + date + "\"}"))
             .andExpect(status().isCreated());
 
-        var refund = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(trainingMail, org.mockito.Mockito.times(1))
-                .sendSessionCancelled(eq(USER_EMAIL), anyString(), any(), eq(date), refund.capture());
-        assertNull(refund.getValue(), "an unpaid session owes nothing back");
+        assertNull(sessionCancellation(date).refund(), "an unpaid session owes nothing back");
 
         // And no refund is booked for them.
         mockMvc.perform(get("/api/admin/training-refunds").header("Authorization", "Bearer " + admin))
@@ -1544,12 +1564,9 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$[1].cancelledDates[0]").value(date.toString()));
 
         // ONE grouped, descriptive email: names the trainer, lists BOTH sessions, totals the refund (2 × 90).
-        var sessions = ArgumentCaptor.forClass(List.class);
-        var refund = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(trainingMail, org.mockito.Mockito.times(1)).sendInstructorDayCancellation(
-                eq(USER_EMAIL), anyString(), eq("Anna Trener"), eq(date), sessions.capture(), refund.capture());
-        assertEquals(2, sessions.getValue().size());
-        assertEquals(0, refund.getValue().compareTo(new BigDecimal("180")));
+        var mail = instructorDayCancellation(date);
+        assertEquals(2, mail.sessions().size());
+        assertEquals(0, mail.totalRefund().compareTo(new BigDecimal("180")));
 
         // Same refund logic as elsewhere: one refund per paid session (2 × 90).
         mockMvc.perform(get("/api/admin/training-refunds").header("Authorization", "Bearer " + admin))
@@ -1579,12 +1596,9 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(2, (int) JsonPath.read(cancelInstructorDay(instr.getId(),date, admin), "$.cancelled"));
 
-        var sessions = ArgumentCaptor.forClass(List.class);
-        var refund = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(trainingMail, org.mockito.Mockito.times(1)).sendInstructorDayCancellation(
-                eq(USER_EMAIL), anyString(), eq("Anna Trener"), eq(date), sessions.capture(), refund.capture());
-        assertEquals(2, sessions.getValue().size());       // both cancelled sessions listed
-        assertEquals(0, refund.getValue().compareTo(new BigDecimal("90")),
+        var mail = instructorDayCancellation(date);
+        assertEquals(2, mail.sessions().size());       // both cancelled sessions listed
+        assertEquals(0, mail.totalRefund().compareTo(new BigDecimal("90")),
                 "only the paid session is refunded, even though both are listed");
 
         // Only the paid session generates a refund.
@@ -1614,7 +1628,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
 
         // No email for a past day…
         verify(trainingMail, org.mockito.Mockito.never())
-                .sendInstructorDayCancellation(any(), any(), any(), any(), any(), any());
+                .sendInstructorDayCancellations(any(), any(), any());
         // …but the paid client is still owed the refund.
         mockMvc.perform(get("/api/admin/training-refunds").header("Authorization", "Bearer " + admin))
             .andExpect(jsonPath("$.length()").value(1))
@@ -1634,10 +1648,7 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(1, (int) JsonPath.read(cancelInstructorDay(instr.getId(),date, admin), "$.cancelled"));
 
-        var refund = ArgumentCaptor.forClass(BigDecimal.class);
-        verify(trainingMail, org.mockito.Mockito.times(1)).sendInstructorDayCancellation(
-                eq(USER_EMAIL), anyString(), eq("Anna Trener"), eq(date), any(), refund.capture());
-        assertNull(refund.getValue(), "nothing was paid, so nothing is owed back");
+        assertNull(instructorDayCancellation(date).totalRefund(), "nothing was paid, so nothing is owed back");
 
         mockMvc.perform(get("/api/admin/training-refunds").header("Authorization", "Bearer " + admin))
             .andExpect(jsonPath("$.length()").value(0));

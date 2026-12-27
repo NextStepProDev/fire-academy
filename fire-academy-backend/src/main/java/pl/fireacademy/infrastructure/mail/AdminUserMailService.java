@@ -35,9 +35,9 @@ public class AdminUserMailService {
 
     /**
      * Bulk send (admin broadcast/newsletter) as ONE background task: a sequential loop building one message at a
-     * time, on the dedicated single-thread {@code mailCampaignExecutor}. Never dispatch a bulk send as one
-     * {@code @Async} task per recipient on {@code mailExecutor} — its queue (100) overflows past ~104 recipients
-     * (TaskRejectedException cuts the campaign short) and a flooded queue starves transactional mail.
+     * time, on the dedicated {@code mailCampaignExecutor}. Never dispatch a bulk send as one {@code @Async} task
+     * per recipient on {@code mailExecutor}: its queue holds 100 and drops the rest, and a flooded queue starves
+     * mail about single bookings.
      */
     @Async("mailCampaignExecutor")
     public void sendCampaign(List<CampaignRecipient> recipients, String subject, String message) {

@@ -26,7 +26,7 @@ public class AuthMailService {
         this.siteUrl = appConfig.getSiteUrl();
     }
 
-    @Async("mailExecutor")
+    @Async("authMailExecutor")
     public void sendVerificationEmail(User user, String token) {
         String lang = user.getPreferredLanguage();
         String verificationUrl = siteUrl + "/verify-email?token=" + token;
@@ -104,10 +104,10 @@ public class AuthMailService {
                 msg.getForLang("email.welcome.see.you", lang)
         );
 
-        mail.send(user.getEmail(), subject, brandedTemplate(content));
+        mail.sendNotice(user.getEmail(), subject, brandedTemplate(content));
     }
 
-    @Async("mailExecutor")
+    @Async("authMailExecutor")
     public void sendPasswordResetEmail(User user, String token) {
         String lang = user.getPreferredLanguage();
         String resetUrl = siteUrl + "/reset-password?token=" + token;
@@ -136,7 +136,7 @@ public class AuthMailService {
         mail.send(user.getEmail(), subject, brandedTemplate(content));
     }
 
-    @Async("mailExecutor")
+    @Async("authMailExecutor")
     public void sendPasswordChangedNotification(User user) {
         String lang = user.getPreferredLanguage();
         String subject = msg.getForLang("email.password.changed.subject", lang);
@@ -210,7 +210,7 @@ public class AuthMailService {
 
         String body = brandedTemplate(content);
         for (String adminEmail : adminEmailConfig.getAdminEmails()) {
-            mail.send(adminEmail, subject, body);
+            mail.sendNotice(adminEmail, subject, body);
         }
     }
 

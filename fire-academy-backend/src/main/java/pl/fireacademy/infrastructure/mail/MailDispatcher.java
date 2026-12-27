@@ -10,6 +10,9 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import pl.fireacademy.config.AppConfig;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * A shared point for sending HTML emails with retries (best-effort). Called from the {@code @Async}
  * methods of the mail services, so the retry loop runs on the {@code mailExecutor} pool thread and does not block
@@ -101,12 +104,12 @@ public class MailDispatcher {
                 if (attempt < maxAttempts) {
                     long delay = backoffMs[Math.min(attempt - 1, backoffMs.length - 1)];
                     log.warn("Email to {} failed (attempt {}/{}), retrying in {} ms: {}",
-                            maskAddress(to), attempt, maxAttempts, delay, e.getMessage());
+                            maskAddress(to), attempt, maxAttempts, delay, describe(e));
                     if (!sleep(delay)) {
                         return; // interrupted while waiting
                     }
                 } else {
-                    log.error("MAIL_DELIVERY_FAILED to={} after {} attempts", maskAddress(to), maxAttempts, e);
+                    log.error("MAIL_DELIVERY_FAILED to={} after {} attempts: {}", maskAddress(to), maxAttempts, describe(e));
                 }
             }
         }
@@ -127,6 +130,25 @@ public class MailDispatcher {
             return "***";
         }
         return address.charAt(0) + "***" + address.substring(at);
+    }
+
+    private static final Pattern ADDRESS = Pattern.compile("[^\\s<>\"'(),;:\\[\\]]+@[^\\s<>\"'(),;:\\[\\]]+");
+
+    /**
+     * What went wrong, without anybody's address. The exception itself must not reach the logger: a server that
+     * refuses a recipient repeats the address in its answer, and the stack trace prints that answer in full.
+     */
+    static String describe(Throwable failure) {
+        var text = new StringBuilder();
+        int depth = 0;
+        for (Throwable t = failure; t != null && depth < 5; t = t.getCause(), depth++) {
+            if (depth > 0) {
+                text.append(" <- ");
+            }
+            text.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+        }
+        return ADDRESS.matcher(text).replaceAll(m -> Matcher.quoteReplacement(maskAddress(m.group())))
+                .replaceAll("\\s+", " ");
     }
 
     /** @return false when the thread was interrupted while waiting. */

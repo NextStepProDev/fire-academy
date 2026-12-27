@@ -143,11 +143,10 @@ public class AdminEventService {
         if (!changes.isEmpty()) {
             var schedule = EnrollmentMailService.formatSchedule(saved);
             var enrollments = enrollmentRepository.findByEventIdOrderByCreatedAtDesc(id);
-            for (Enrollment enrollment : enrollments) {
-                enrollmentMailService.sendEventModificationNotification(
-                        enrollment.displayEmail(), enrollment.displayFirstName(),
-                        saved.getDisplayName(), schedule, changes,
-                        saved.getCategory(), saved.getId().toString());
+            var recipients = recipientsOf(enrollments);
+            if (!recipients.isEmpty()) {
+                enrollmentMailService.sendEventModifications(recipients, saved.getDisplayName(), schedule,
+                        List.copyOf(changes), saved.getCategory(), saved.getId().toString());
             }
             enrollmentMailService.sendEventModificationAdminNotification(
                     saved.getDisplayName(), schedule, changes,
@@ -184,16 +183,23 @@ public class AdminEventService {
             // Future/active event → notify the enrolled about the cancellation before we delete the enrollments.
             if (!event.isPastOn(LocalDate.now())) {
                 var schedule = EnrollmentMailService.formatSchedule(event);
-                for (Enrollment enrollment : enrollments) {
-                    enrollmentMailService.sendEnrollmentDeletionNotification(
-                            enrollment.displayEmail(), enrollment.displayFirstName(),
-                            event.getDisplayName(), schedule,
+                var recipients = recipientsOf(enrollments);
+                if (!recipients.isEmpty()) {
+                    enrollmentMailService.sendEventCancellations(recipients, event.getDisplayName(), schedule,
                             event.getCategory(), event.getId().toString());
                 }
             }
             enrollmentRepository.deleteByEventId(id);
         }
         eventRepository.delete(event);
+    }
+
+    /** Whoever can still be told: an erased account leaves an anonymized row whose address does not exist. */
+    private static List<EnrollmentMailService.BulkEventRecipient> recipientsOf(List<Enrollment> enrollments) {
+        return enrollments.stream()
+                .filter(e -> !e.isAnonymized())
+                .map(e -> new EnrollmentMailService.BulkEventRecipient(e.displayEmail(), e.displayFirstName()))
+                .toList();
     }
 
     private Event findOrThrow(UUID id) {

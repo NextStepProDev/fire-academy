@@ -74,7 +74,7 @@ public class EnrollmentMailService {
                 msg.get("email.enrollment.cancel.info")
         );
 
-        mail.send(recipientEmail, subject, mail.brandedTemplate(content, category, false));
+        mail.sendNotice(recipientEmail, subject, mail.brandedTemplate(content, category, false));
     }
 
     @Async("mailExecutor")
@@ -106,7 +106,7 @@ public class EnrollmentMailService {
         );
 
         for (String adminEmail : adminEmailConfig.getAdminEmails()) {
-            mail.send(adminEmail, subject, mail.brandedTemplate(content, category, false));
+            mail.sendNotice(adminEmail, subject, mail.brandedTemplate(content, category, false));
         }
     }
 
@@ -179,8 +179,23 @@ public class EnrollmentMailService {
         }
     }
 
-    @Async("mailExecutor")
-    public void sendEventModificationNotification(String recipientEmail, String firstName,
+    /** To everyone signed up: one background task for the group, like {@link #sendBulkEventCampaign}. */
+    @Async("mailCampaignExecutor")
+    public void sendEventModifications(List<BulkEventRecipient> recipients, String eventName, String schedule,
+                                       List<FieldChange> changes, EventCategory category, String eventId) {
+        recipients.forEach(r -> sendEventModificationNotification(r.email(), r.firstName(), eventName, schedule,
+                changes, category, eventId));
+    }
+
+    /** The event was cancelled: everyone signed up is told by one background task. */
+    @Async("mailCampaignExecutor")
+    public void sendEventCancellations(List<BulkEventRecipient> recipients, String eventName, String schedule,
+                                       EventCategory category, String eventId) {
+        recipients.forEach(r -> sendEnrollmentDeletionNotification(r.email(), r.firstName(), eventName, schedule,
+                category, eventId));
+    }
+
+    void sendEventModificationNotification(String recipientEmail, String firstName,
                                                     String eventName, String schedule,
                                                     List<FieldChange> changes,
                                                     EventCategory category, String eventId) {
@@ -289,7 +304,7 @@ public class EnrollmentMailService {
         );
 
         for (String adminEmail : adminEmailConfig.getAdminEmails()) {
-            mail.send(adminEmail, subject, mail.brandedTemplate(content, category, false));
+            mail.sendNotice(adminEmail, subject, mail.brandedTemplate(content, category, false));
         }
     }
 
@@ -332,7 +347,7 @@ public class EnrollmentMailService {
         // Neutral branding (Fire Academy) — the list may span different categories.
         String body = mail.brandedTemplate(content, EventCategory.TRAINING, false);
         for (String adminEmail : adminEmailConfig.getAdminEmails()) {
-            mail.send(adminEmail, subject, body);
+            mail.sendNotice(adminEmail, subject, body);
         }
     }
 
@@ -346,15 +361,11 @@ public class EnrollmentMailService {
 
     /**
      * A message to everyone signed up for one event, as ONE background task looping over the
-     * recipients on the dedicated single-thread {@code mailCampaignExecutor}.
+     * recipients on the dedicated {@code mailCampaignExecutor}.
      * <p>
-     * Never dispatch this as one {@code @Async} task per recipient on {@code mailExecutor} — the twin
-     * warning on {@code AdminUserMailService.sendCampaign} applies here word for word, and this is the
-     * path that had it wrong. That pool carries transactional mail (verification, password reset,
-     * enrolment confirmations) and its queue holds 100: a camp of sixty puts a password reset behind
-     * sixty campaign messages with their SMTP retries, and past ~104 participants the pool's
-     * {@code AbortPolicy} throws into the caller, so the organizer sees a 500 with an unknown number
-     * of people already told.
+     * Never dispatch this as one {@code @Async} task per recipient on {@code mailExecutor}: that pool carries
+     * mail about single bookings and its queue holds 100. A camp of sixty would put somebody's confirmation
+     * behind sixty campaign messages with their SMTP retries, and what does not fit in the queue is dropped.
      */
     @Async("mailCampaignExecutor")
     public void sendBulkEventCampaign(List<BulkEventRecipient> recipients,

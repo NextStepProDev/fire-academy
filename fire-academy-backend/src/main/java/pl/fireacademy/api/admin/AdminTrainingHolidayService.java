@@ -134,9 +134,9 @@ public class AdminTrainingHolidayService {
                                 paid.contains(te.getId()) ? slot.getPrice() : null);
             }
         }
-        for (var b : buckets.values()) {
-            trainingMail.sendDayOffCancellation(b.user.getEmail(), b.user.getFirstName(), date, cleanLabel,
-                    b.lines, b.refundOrNull());
+        if (!buckets.isEmpty()) {
+            trainingMail.sendDayOffCancellations(
+                    buckets.values().stream().map(PersonCancellationBucket::toMail).toList(), date, cleanLabel);
         }
         return new TrainingHolidayResponse(holiday.getId(), holiday.getHolidayDate(), holiday.getLabel(),
                 buckets.size(), true);   // just added → restorable; buckets.size() = participants notified

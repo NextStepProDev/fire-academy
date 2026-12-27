@@ -59,11 +59,15 @@ public class AuthService {
     // Three an hour is more than a person who lost a message to a spam folder will ever need.
     private static final Duration MAIL_QUOTA_WINDOW = Duration.ofHours(1);
     private static final int MAIL_QUOTA_PER_ADDRESS = 3;
+    // ...and six a day, because three an hour still adds up to 72: seven known addresses would have spent the
+    // whole relay allowance without a single account of the sender's own.
+    static final int MAIL_QUOTA_PER_ADDRESS_DAILY = 6;
     // Mail to addresses nobody has confirmed: registration, and both flows above while the account is still
     // unverified. The per-address quota cannot bound it, because whoever registers picks a new address every
-    // time. Half of the relay's daily allowance, so the other half is always left for people who already
-    // have a confirmed account. Far above what the club sees in a day.
-    static final int UNVERIFIED_MAIL_PER_DAY = 250;
+    // time. The nightly reminders count too. Together with BrandedMailSender.NOTICES_PER_DAY (200) this leaves
+    // about 150 of the relay's 500 for people who already have a confirmed account. Far above what the club
+    // sees in a day.
+    static final int UNVERIFIED_MAIL_PER_DAY = 150;
     // Grace window after refresh-token rotation: a just-used token stays acceptable this long,
     // so concurrent tabs racing to refresh don't get logged out (they share one refresh token).
     private static final Duration REFRESH_ROTATION_GRACE = Duration.ofSeconds(30);
@@ -83,6 +87,11 @@ public class AuthService {
     // DB row per attempt would hand the flooder a write of ours for every request of theirs.
     private final Cache<String, AtomicInteger> mailQuota = Caffeine.newBuilder()
         .expireAfterWrite(MAIL_QUOTA_WINDOW)
+        .maximumSize(10_000)
+        .build();
+
+    private final Cache<String, AtomicInteger> dailyMailQuota = Caffeine.newBuilder()
+        .expireAfterWrite(Duration.ofDays(1))
         .maximumSize(10_000)
         .build();
 
@@ -334,7 +343,7 @@ public class AuthService {
     }
 
     /**
-     * Takes one slot off the hourly per-address allowance; false means the allowance is spent and the
+     * Takes one slot off the hourly and the daily per-address allowance; false means the allowance is spent and the
      * caller must not send. Counted only where a message would really go out, so probing addresses that
      * have no account costs nothing — and the answer to the caller never changes either way, because a
      * "you have had enough mail" response would be the enumeration oracle these endpoints avoid.
@@ -342,8 +351,10 @@ public class AuthService {
     private boolean claimMailQuota(String email) {
         String key = email.trim().toLowerCase(Locale.ROOT);
         int used = mailQuota.get(key, k -> new AtomicInteger(0)).incrementAndGet();
-        if (used > MAIL_QUOTA_PER_ADDRESS) {
-            log.warn("Suppressed an auth e-mail: hourly per-address quota spent for {}", key);
+        // The daily count moves only with a message that the hourly one lets through.
+        if (used > MAIL_QUOTA_PER_ADDRESS
+                || dailyMailQuota.get(key, k -> new AtomicInteger(0)).incrementAndGet() > MAIL_QUOTA_PER_ADDRESS_DAILY) {
+            log.warn("Suppressed an auth e-mail: per-address quota spent for {}", MailDispatcher.maskAddress(key));
             return false;
         }
         return true;
@@ -500,10 +511,13 @@ public class AuthService {
             return 0;
         }
         List<AuthMailService.VerificationReminder> reminders = due.stream()
+            .takeWhile(user -> claimUnverifiedMail())
             .map(user -> new AuthMailService.VerificationReminder(user.getEmail(), user.getFirstName(),
                 user.getPreferredLanguage(), issueVerificationToken(user, REMINDER_LINK_EXPIRATION)))
             .toList();
-        authMailService.sendVerificationReminders(reminders);
+        if (!reminders.isEmpty()) {
+            authMailService.sendVerificationReminders(reminders);
+        }
         return reminders.size();
     }
 

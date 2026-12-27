@@ -125,8 +125,10 @@ public class AdminTrainingSlotService {
         var changes = diff(before, snapshot(saved));
         if (!changes.isEmpty()) {
             var info = mailInfo(saved);
-            notifySubscribers(saved.getId(), (email, firstName) ->
-                    trainingMail.sendSlotModification(email, firstName, info, changes));
+            var recipients = recipientsFrom(saved.getId(), YearMonth.now());
+            if (!recipients.isEmpty()) {
+                trainingMail.sendSlotModifications(recipients, info, changes);
+            }
         }
         return toResponse(saved, YearMonth.now().toString());
     }
@@ -163,10 +165,9 @@ public class AdminTrainingSlotService {
                         TrainingRefundService.ClosureCause.DEACTIVATION));
 
         var info = mailInfo(saved);
-        String month = YearMonth.from(from).toString();
-        for (var te : enrollmentRepository.findActiveSubscribersForSlot(id, month)) {
-            var u = te.getUser();
-            trainingMail.sendSlotDeactivation(u.getEmail(), u.getFirstName(), info, from);
+        var recipients = recipientsFrom(id, YearMonth.from(from));
+        if (!recipients.isEmpty()) {
+            trainingMail.sendSlotDeactivations(recipients, info, from);
         }
         return toResponse(saved, YearMonth.now().toString());
     }
@@ -233,8 +234,10 @@ public class AdminTrainingSlotService {
                         msg.get("trainingrefund.label.deletion"), TrainingRefundService.ClosureCause.DELETION));
 
         var info = mailInfo(slot);
-        notifySubscribers(id, (email, firstName) ->
-                trainingMail.sendSlotDeletion(email, firstName, info));
+        var recipients = recipientsFrom(id, YearMonth.now());
+        if (!recipients.isEmpty()) {
+            trainingMail.sendSlotDeletions(recipients, info);
+        }
         slot.setDeletedAt(java.time.Instant.now());
         slotRepository.save(slot);
     }
@@ -428,11 +431,9 @@ public class AdminTrainingSlotService {
                     TrainingRefundService.ClosureCause.SINGLE_SESSION);
             cancelled++;
         }
-        if (notify) {
-            for (var b : buckets.values()) {
-                trainingMail.sendInstructorDayCancellation(b.user.getEmail(), b.user.getFirstName(),
-                        instructorName, date, b.lines, b.refundOrNull());
-            }
+        if (!buckets.isEmpty()) {   // filled only for a day that has not passed yet
+            trainingMail.sendInstructorDayCancellations(
+                    buckets.values().stream().map(PersonCancellationBucket::toMail).toList(), instructorName, date);
         }
         return cancelled;
     }
@@ -470,10 +471,11 @@ public class AdminTrainingSlotService {
             String month = YearMonth.from(date).toString();
             var subscribers = coveringSubscribers(slot, month);
             var paid = paidIdsOf(subscribers, month);
-            for (var te : subscribers) {
-                var u = te.getUser();
-                trainingMail.sendSessionCancelled(u.getEmail(), u.getFirstName(), info, date,
-                        paid.contains(te.getId()) ? slot.getPrice() : null);
+            if (!subscribers.isEmpty()) {
+                trainingMail.sendSessionCancellations(subscribers.stream()
+                        .map(te -> new TrainingMailService.SessionCancellation(te.getUser().getEmail(),
+                                te.getUser().getFirstName(), paid.contains(te.getId()) ? slot.getPrice() : null))
+                        .toList(), info, date);
             }
         }
         refundService.registerForSlotSession(slot, date, TrainingRefund.TYPE_SESSION, null,
@@ -543,13 +545,11 @@ public class AdminTrainingSlotService {
                 s.getDayOfWeek(), s.getStartTime(), s.getEndTime(), s.getPrice());
     }
 
-    /** Sends a notification to every current subscriber of the slot (current month and beyond). */
-    private void notifySubscribers(UUID slotId, java.util.function.BiConsumer<String, String> send) {
-        String month = YearMonth.now().toString();
-        for (var te : enrollmentRepository.findActiveSubscribersForSlot(slotId, month)) {
-            var u = te.getUser();
-            send.accept(u.getEmail(), u.getFirstName());
-        }
+    /** Every subscriber of the slot from the given month on, as plain values that can leave the transaction. */
+    private List<TrainingMailService.Recipient> recipientsFrom(UUID slotId, YearMonth month) {
+        return enrollmentRepository.findActiveSubscribersForSlot(slotId, month.toString()).stream()
+                .map(te -> new TrainingMailService.Recipient(te.getUser().getEmail(), te.getUser().getFirstName()))
+                .toList();
     }
 
     private void applyCommon(TrainingSlot slot, @Nullable UUID instructorId, LocalTime startTime,

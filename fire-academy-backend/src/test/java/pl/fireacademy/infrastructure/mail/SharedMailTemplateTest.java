@@ -128,4 +128,19 @@ class SharedMailTemplateTest {
         assertFalse(html.contains("email.regards"),
                 "the shell added a sign-off to a message that already carries one");
     }
+
+    /** Notices share one daily allowance; mail somebody is waiting for does not. */
+    @Test
+    void shouldSkipNoticesOnceTheirDailyAllowanceIsSpentButNothingElse() {
+        var sender = sender();
+
+        for (int i = 0; i < BrandedMailSender.NOTICES_PER_DAY + 20; i++) {
+            sender.sendNotice("jan@test.com", "Zapis", "<p>…</p>");
+        }
+        sender.send("jan@test.com", "Reset hasła", "<p>…</p>");
+
+        verify(mailDispatcher, org.mockito.Mockito.times(BrandedMailSender.NOTICES_PER_DAY))
+                .sendHtml("jan@test.com", "Zapis", "<p>…</p>");
+        verify(mailDispatcher).sendHtml("jan@test.com", "Reset hasła", "<p>…</p>");
+    }
 }
