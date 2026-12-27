@@ -30,10 +30,18 @@ public class PasswordAttempts {
         this.userRepository = userRepository;
     }
 
-    /** @return the user as stored after counting, so the caller can read the lock it may have set */
+    /**
+     * Counts on the locked row, so wrong passwords sent in parallel are all counted. A lock that is already on
+     * is left as it is: further attempts must not extend it.
+     *
+     * @return the user as stored after counting, so the caller can read the lock it may have set
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public User recordFailure(UUID userId) {
-        User user = userRepository.findById(userId).orElseThrow();
+        User user = userRepository.findByIdForUpdate(userId).orElseThrow();
+        if (user.isAccountLocked()) {
+            return user;
+        }
         user.incrementFailedLoginAttempts();
         return userRepository.save(user);
     }

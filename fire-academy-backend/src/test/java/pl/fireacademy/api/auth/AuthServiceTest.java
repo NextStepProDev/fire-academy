@@ -631,6 +631,22 @@ class AuthServiceTest {
         verify(authMailService, times(1)).sendVerificationReminders(any());
     }
 
+    /** PostgreSQL's upper() folds a dotless i and a long s onto I and S, so such spellings find the same account. */
+    @Test
+    void shouldCountEverySpellingThatReachesTheSameAccountTogether() {
+        when(userRepository.findByEmailIgnoreCase(anyString())).thenReturn(Optional.of(existingUser));
+        when(authTokenRepository.hasRecentUnusedToken(any(), any(), any())).thenReturn(false);
+        when(jwtService.generateSecureToken()).thenReturn("token");
+        when(jwtService.hashToken("token")).thenReturn("hash");
+
+        for (int i = 0; i < 3; i++) {
+            authService.forgotPassword(new ForgotPasswordRequest("test@example.com"));
+            authService.forgotPassword(new ForgotPasswordRequest("te\u017Ft@example.com"));
+        }
+
+        verify(authMailService, times(3)).sendPasswordResetEmail(any(), anyString());
+    }
+
     @Test
     void shouldKeepTheQuotaPerAddress() throws Exception {
         User other = new User("other@example.com", "Anna", "Nowak", null);

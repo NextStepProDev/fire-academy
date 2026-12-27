@@ -165,7 +165,7 @@ RPE 1–10 z `CHECK` wiążącym je z ukończeniem, więc cofnięcie wykonania m
   wszystko).
 - `training_deletions` (migawka usuniętych **przyszłych** treningów — oryginał znika, więc alert
   niesie własną kopię; `deleted_by_admin` bo kasować mogą obie strony; `dismissed_at` osobno od
-  znacznika „widziane").
+  znacznika „widziane"). Starsze niż 90 dni kasuje co noc `TrainingDeletionCleanupScheduler` (od 0.5.70).
 
 ### V32 — biblioteka filmów, szablony, załączniki
 

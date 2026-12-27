@@ -3,14 +3,12 @@ package pl.fireacademy.api.admin;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.jspecify.annotations.Nullable;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import pl.fireacademy.api.admin.AdminUserDtos.*;
 import pl.fireacademy.config.CurrentUserId;
-import pl.fireacademy.domain.user.UserRepository;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -23,15 +21,13 @@ import java.util.UUID;
 public class AdminUserController {
 
     private final AdminUserService service;
-    private final UserRepository userRepository;
     private final AdminTrainingPlanErasureService planErasure;
     private final AdminUserDataExportService dataExport;
 
-    public AdminUserController(AdminUserService service, UserRepository userRepository,
+    public AdminUserController(AdminUserService service,
                                AdminTrainingPlanErasureService planErasure,
                                AdminUserDataExportService dataExport) {
         this.service = service;
-        this.userRepository = userRepository;
         this.planErasure = planErasure;
         this.dataExport = dataExport;
     }
@@ -45,18 +41,10 @@ public class AdminUserController {
         return service.list(search, page, size, sort, direction);
     }
 
-    public record UserSummary(UUID id, String firstName, String lastName, String email) {}
-
     /** Search box for registered users (for manually adding them to trainings). */
     @GetMapping("/search")
     public List<UserSummary> search(@RequestParam String query) {
-        var q = query.trim();
-        if (q.length() < 2) {
-            return List.of();
-        }
-        return userRepository.searchByNameOrEmail(q, PageRequest.of(0, 10)).stream()
-                .map(u -> new UserSummary(u.getId(), u.getFirstName(), u.getLastName(), u.getEmail()))
-                .toList();
+        return service.search(query);
     }
 
     @GetMapping("/{id}")

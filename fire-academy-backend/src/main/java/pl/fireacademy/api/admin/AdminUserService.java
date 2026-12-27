@@ -40,6 +40,7 @@ public class AdminUserService {
     private static final String AVATAR_FOLDER = "avatars";
     private static final int DEFAULT_PAGE_SIZE = 50;
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int SEARCH_LIMIT = 10;
 
     private final UserRepository userRepository;
     private final AuthTokenRepository authTokenRepository;
@@ -98,6 +99,22 @@ public class AdminUserService {
         return new PagedUsersResponse(
                 content, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
+    }
+
+    /** Search box for adding a registered person to a training. Technical accounts stay out, as in {@link #list}. */
+    @Transactional(readOnly = true)
+    public List<UserSummary> search(String query) {
+        String q = query.trim();
+        if (q.length() < 2) {
+            return List.of();
+        }
+        // Asks for as many extra rows as there are hidden accounts, so that dropping them never shortens the list.
+        int fetched = SEARCH_LIMIT + adminEmailConfig.getHiddenEmails().size();
+        return userRepository.searchByNameOrEmail(q, PageRequest.of(0, fetched)).stream()
+                .filter(u -> !adminEmailConfig.isHiddenEmail(u.getEmail()))
+                .limit(SEARCH_LIMIT)
+                .map(u -> new UserSummary(u.getId(), u.getFirstName(), u.getLastName(), u.getEmail()))
+                .toList();
     }
 
     // Whitelist of sortable fields (protects against injecting an arbitrary property into Sort).

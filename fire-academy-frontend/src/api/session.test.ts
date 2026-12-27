@@ -7,7 +7,7 @@ vi.mock('../i18n', () => ({
 
 import { authApi } from './client'
 import { ApiError } from '../utils/errors'
-import { hasTokens, saveTokens } from '../utils/tokenStorage'
+import { clearTokens, getRefreshToken, hasTokens, saveTokens } from '../utils/tokenStorage'
 
 /**
  * A failed request may end a session only when the server actually refused the credentials.
@@ -127,5 +127,68 @@ describe('session survival', () => {
 
     expect(refreshUrls, 'two 401s must share one refresh, not fire two').toHaveLength(1)
     expect(hasTokens()).toBe(true)
+  })
+
+  describe('when the stored session changes while a refresh is on its way', () => {
+    const FRESH = { accessToken: 'fresh', refreshToken: 'fresh-refresh', expiresIn: 900 }
+    const NEWER = { accessToken: 'newer', refreshToken: 'newer-refresh', expiresIn: 900 }
+
+    /** Answers 401 to the first read, then holds the refresh until the test lets it go. */
+    function holdRefresh() {
+      let answer!: (response: Response) => void
+      const pending = new Promise<Response>(resolve => { answer = resolve })
+      const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/auth/refresh')) return pending
+        if (url.includes('/auth/logout')) return respond(200)
+        const auth = (init?.headers as Record<string, string>)?.['Authorization']
+        return auth === 'Bearer fresh' ? respond(200, { email: 'a@b.pl' }) : respond(401)
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const called = (part: string) => fetchMock.mock.calls.filter(([url]) => (url as string).includes(part))
+      return { answer, called, started: () => vi.waitFor(() => expect(called('/auth/refresh')).toHaveLength(1)) }
+    }
+
+    it('shouldStaySignedOutWhenTheRefreshAnswersAfterTheLogout', async () => {
+      const refresh = holdRefresh()
+      const request = authApi.getCurrentUser().catch((e: unknown) => e)
+      await refresh.started()
+
+      authApi.logout()
+      refresh.answer(respond(200, FRESH))
+      const error = await request
+
+      expect(hasTokens(), 'the next person at this computer must not get the account back').toBe(false)
+      expect((error as ApiError).isAuthRejection).toBe(true)
+      // The server has just opened a session nobody is going to use, so it is closed as well.
+      const closed = refresh.called('/auth/logout').map(([, init]) => JSON.parse((init as RequestInit).body as string))
+      expect(closed).toContainEqual({ refreshToken: 'fresh-refresh' })
+    })
+
+    it('shouldNotReplaceANewerSessionButFinishTheRequestWithItsOwn', async () => {
+      const refresh = holdRefresh()
+      const request = authApi.getCurrentUser()
+      await refresh.started()
+
+      saveTokens(NEWER)   // another tab rotated the token, or somebody else signed in
+      refresh.answer(respond(200, FRESH))
+
+      expect(await request).toEqual({ email: 'a@b.pl' })
+      expect(getRefreshToken()).toBe('newer-refresh')
+      expect(refresh.called('/auth/logout'), 'several tabs waking up must not spend the auth limit on this').toHaveLength(0)
+    })
+
+    it('shouldNotEndANewerSessionWhenTheOldTokenIsRefused', async () => {
+      const refresh = holdRefresh()
+      const request = authApi.getCurrentUser().catch((e: unknown) => e)
+      await refresh.started()
+
+      clearTokens()
+      saveTokens(NEWER)
+      refresh.answer(respond(401, { code: 'INVALID_REFRESH_TOKEN', message: 'x' }))
+      const error = await request
+
+      expect(getRefreshToken()).toBe('newer-refresh')
+      expect((error as ApiError).isAuthRejection, 'AuthContext would end the newer session on this').toBe(false)
+    })
   })
 })

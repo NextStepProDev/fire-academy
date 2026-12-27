@@ -15,6 +15,9 @@ public final class AdminUserDtos {
 
     private AdminUserDtos() {}
 
+    /** One hit of the search box for adding a person to a training. */
+    public record UserSummary(UUID id, String firstName, String lastName, String email) {}
+
     public record AdminUserResponse(
             UUID id,
             String email,

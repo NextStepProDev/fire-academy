@@ -317,7 +317,7 @@ public class AuthService {
             && !user.isEmailVerified()
             && !authTokenRepository.hasRecentUnusedToken(user.getId(), TokenType.EMAIL_VERIFICATION, Instant.now().minus(RESEND_COOLDOWN));
 
-        if (shouldSend && claimMailQuota(request.email()) && claimUnverifiedMail()) {
+        if (shouldSend && claimMailQuota(user.getEmail()) && claimUnverifiedMail()) {
             sendVerificationEmail(user);
         }
 
@@ -334,7 +334,7 @@ public class AuthService {
             && user.getPasswordHash() != null
             && !authTokenRepository.hasRecentUnusedToken(user.getId(), TokenType.PASSWORD_RESET, Instant.now().minus(RESEND_COOLDOWN));
 
-        if (shouldSend && claimMailQuota(request.email())
+        if (shouldSend && claimMailQuota(user.getEmail())
                 && (user.isEmailVerified() || claimUnverifiedMail())) {
             sendPasswordResetEmail(user);
         }
@@ -347,6 +347,9 @@ public class AuthService {
      * caller must not send. Counted only where a message would really go out, so probing addresses that
      * have no account costs nothing — and the answer to the caller never changes either way, because a
      * "you have had enough mail" response would be the enumeration oracle these endpoints avoid.
+     *
+     * @param email the address stored on the account, never the one typed in: the database matches several
+     *              spellings to one account (a dotless i, a long s), and each would get an allowance of its own
      */
     private boolean claimMailQuota(String email) {
         String key = email.trim().toLowerCase(Locale.ROOT);

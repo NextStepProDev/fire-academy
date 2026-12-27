@@ -55,6 +55,21 @@ async function refreshOnce(): Promise<RefreshOutcome> {
   }
 }
 
+/** Tells the server to drop one refresh token. Fire and forget: the browser has already let go of it. */
+function closeSession(refreshToken: string) {
+  fetch(`${API_BASE}/auth/logout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  }).catch(() => {})
+}
+
+/**
+ * The stored session may change while the answer is on its way: a logout, another tab rotating the
+ * token, somebody else signing in. The answer then belongs to a session that is no longer the stored
+ * one, so it must neither replace what is stored nor clear it. Saving it regardless used to sign a
+ * person back in right after they had logged out.
+ */
 async function doRefresh(): Promise<RefreshOutcome> {
   const refresh = getRefreshToken()
   if (!refresh) {
@@ -64,6 +79,15 @@ async function doRefresh(): Promise<RefreshOutcome> {
 
   try {
     const tokens = await refreshTokens(refresh)
+    const stored = getRefreshToken()
+    if (stored && stored !== refresh) {
+      // The waiting request still finishes as the account that started it.
+      return { token: tokens.accessToken }
+    }
+    if (!stored) {
+      closeSession(tokens.refreshToken)   // signed out: the session just opened must not outlive that
+      return { token: null, reason: 'rejected' }
+    }
     saveTokens(tokens)
     return { token: tokens.accessToken }
   } catch (error) {
@@ -78,6 +102,10 @@ async function doRefresh(): Promise<RefreshOutcome> {
         reason: 'transient',
         status: error instanceof ApiError ? error.status : undefined,
       }
+    }
+    const stored = getRefreshToken()
+    if (stored !== refresh) {
+      return { token: null, reason: stored ? 'transient' : 'rejected' }
     }
     clearTokens()
     window.dispatchEvent(new CustomEvent('auth:session-expired'))
@@ -267,13 +295,7 @@ export const authApi = {
   logout: () => {
     const refreshToken = getRefreshToken()
     clearTokens()
-    if (refreshToken) {
-      fetch(`${API_BASE}/auth/logout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      }).catch(() => {})
-    }
+    if (refreshToken) closeSession(refreshToken)
   },
   changePassword: (currentPassword: string, newPassword: string) =>
     fetchApi<void>('/user/me/password', {
