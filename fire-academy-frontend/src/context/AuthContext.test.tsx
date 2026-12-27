@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('react-i18next', () => ({
@@ -21,7 +21,7 @@ vi.mock('../api/auth', () => ({ loginUser: vi.fn() }))
 import { AuthProvider, useAuth } from './AuthContext'
 import { ToastProvider } from './ToastContext'
 import { ApiError } from '../utils/errors'
-import { hasTokens, saveTokens } from '../utils/tokenStorage'
+import { clearTokens, hasTokens, saveTokens } from '../utils/tokenStorage'
 
 /**
  * Loading the session on mount is one `/user/me`, and it used to wipe the tokens whenever that call
@@ -46,6 +46,7 @@ function renderProvider() {
       </ToastProvider>
     </QueryClientProvider>,
   )
+  return queryClient
 }
 
 describe('AuthProvider session bootstrap', () => {
@@ -111,5 +112,43 @@ describe('AuthProvider session bootstrap', () => {
 
     await waitFor(() => expect(screen.getByText('user:trener@fireworkout.pl')).toBeInTheDocument())
     expect(hasTokens()).toBe(true)
+  })
+})
+
+/** On a shared computer, signing out in one tab must not leave the account's data on screen in another. */
+describe('AuthProvider and the other tabs', () => {
+  const USER = { email: 'trener@fireworkout.pl', preferredLanguage: 'pl' }
+
+  beforeEach(() => {
+    localStorage.clear()
+    saveTokens({ accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900 })
+    getCurrentUser.mockReset().mockResolvedValue(USER)
+  })
+
+  afterEach(() => localStorage.clear())
+
+  const storageEvent = (key: string | null, newValue: string | null) =>
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key, newValue, storageArea: localStorage })) })
+
+  it('shouldForgetTheUserAndTheirDataWhenAnotherTabSignsOut', async () => {
+    const queryClient = renderProvider()
+    await screen.findByText('user:trener@fireworkout.pl')
+    queryClient.setQueryData(['user', 'weight'], [82])
+
+    clearTokens()
+    storageEvent('p1_refresh_token', null)
+
+    expect(screen.getByText('anonymous')).toBeInTheDocument()
+    expect(queryClient.getQueryData(['user', 'weight'])).toBeUndefined()
+  })
+
+  it('shouldStaySignedInWhenAnotherTabOnlyRefreshesTheTokens', async () => {
+    renderProvider()
+    await screen.findByText('user:trener@fireworkout.pl')
+
+    saveTokens({ accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 900 })
+    storageEvent('p1_refresh_token', 'refresh-2')
+
+    expect(screen.getByText('user:trener@fireworkout.pl')).toBeInTheDocument()
   })
 })

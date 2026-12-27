@@ -38,3 +38,18 @@ export function clearTokens(): void {
 export function hasTokens(): boolean {
   return getAccessToken() !== null && getRefreshToken() !== null
 }
+
+/**
+ * Calls back when another tab removes the tokens. The browser sends `storage` only to the other tabs, and a
+ * token rotation there is a new value rather than a removal, so it does not count. A null key means the
+ * whole storage was cleared.
+ */
+export function onSessionEndedElsewhere(callback: () => void): () => void {
+  const handler = (event: StorageEvent) => {
+    if (event.storageArea !== localStorage) return
+    if (event.key !== null && event.key !== REFRESH_TOKEN_KEY) return
+    if (!hasTokens()) callback()
+  }
+  window.addEventListener('storage', handler)
+  return () => window.removeEventListener('storage', handler)
+}

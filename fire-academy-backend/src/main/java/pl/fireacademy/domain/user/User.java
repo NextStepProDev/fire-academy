@@ -1,6 +1,7 @@
 package pl.fireacademy.domain.user;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
@@ -8,7 +9,12 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 
+/**
+ * {@code @DynamicUpdate}: an update writes only the columns that changed. With the default full-row update,
+ * an admin editing an account while its owner resets the password would write the old hash back.
+ */
 @Entity
+@DynamicUpdate
 @Table(name = "users")
 public class User {
 

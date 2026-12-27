@@ -44,6 +44,7 @@ class AuthServiceTest {
     @Mock private AdminEmailConfig adminEmailConfig;
     @Mock private MessageService msg;
     @Mock private PasswordPolicyValidator passwordPolicy;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @InjectMocks private AuthService authService;
 
@@ -63,6 +64,8 @@ class AuthServiceTest {
         setId(existingUser, UUID.randomUUID());
         existingUser.setPasswordHash("encoded-password");
         existingUser.markEmailVerified();
+        // The row read again under a lock; tests about a change made in the meantime return another one.
+        lenient().when(userRepository.findByIdForUpdate(existingUser.getId())).thenReturn(Optional.of(existingUser));
     }
 
     // --- Register ---
@@ -366,6 +369,60 @@ class AuthServiceTest {
         assertEquals(UserRole.ADMIN, existingUser.getRole());
     }
 
+    private User storedNow(String passwordHash) throws Exception {
+        User stored = new User("test@example.com", "Jan", "Kowalski", null);
+        setId(stored, existingUser.getId());
+        stored.setPasswordHash(passwordHash);
+        stored.markEmailVerified();
+        when(userRepository.findByIdForUpdate(existingUser.getId())).thenReturn(Optional.of(stored));
+        return stored;
+    }
+
+    @Test
+    void shouldRefuseTheLoginWhenThePasswordWasReplacedWhileItWasBeingChecked() throws Exception {
+        User stored = storedNow("hash-after-reset");
+        when(userRepository.findByEmailIgnoreCase("test@example.com")).thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("Password123", "encoded-password")).thenReturn(true);
+        when(passwordEncoder.matches("Password123", "hash-after-reset")).thenReturn(false);
+        when(msg.get("auth.login.invalid")).thenReturn("Nieprawidłowe dane");
+
+        assertThrows(IllegalArgumentException.class, () -> authService.login(loginRequest));
+
+        assertEquals("hash-after-reset", stored.getPasswordHash());
+        verify(userRepository, never()).save(any());
+        verify(authTokenRepository, never()).save(any());
+    }
+
+    /** Two logins at once on an old, weaker hash: the slower one meets the hash the faster one has just stored. */
+    @Test
+    void shouldAcceptTheLoginWhenAParallelOneHasJustStrengthenedTheHash() throws Exception {
+        User stored = storedNow("hash-from-the-other-login");
+        when(userRepository.findByEmailIgnoreCase("test@example.com")).thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("Password123", "encoded-password")).thenReturn(true);
+        when(passwordEncoder.upgradeEncoding("encoded-password")).thenReturn(true);
+        when(passwordEncoder.encode("Password123")).thenReturn("hash-from-this-login");
+        when(passwordEncoder.matches("Password123", "hash-from-the-other-login")).thenReturn(true);
+        when(jwtService.generateAccessToken(stored)).thenReturn("access");
+        when(jwtService.generateRefreshToken(stored)).thenReturn("refresh");
+        when(jwtService.hashToken("refresh")).thenReturn("hash");
+
+        assertEquals("access", authService.login(loginRequest).accessToken());
+        assertEquals("hash-from-the-other-login", stored.getPasswordHash());
+    }
+
+    @Test
+    void shouldNotCountAWrongGuessAgainstAPasswordThatHasJustBeenReplaced() throws Exception {
+        User stored = storedNow("hash-after-reset");
+        when(userRepository.findByEmailIgnoreCase("test@example.com")).thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("Password123", "encoded-password")).thenReturn(false);
+        when(msg.get("auth.login.invalid")).thenReturn("Nieprawidłowe dane");
+
+        assertThrows(IllegalArgumentException.class, () -> authService.login(loginRequest));
+
+        assertEquals(0, stored.getFailedLoginAttempts());
+        verify(userRepository, never()).save(any());
+    }
+
     // --- Verify Email ---
 
     @Test
@@ -608,8 +665,9 @@ class AuthServiceTest {
 
         assertEquals("Hasło zmienione", result.message());
         assertEquals("new-encoded", existingUser.getPasswordHash());
-        assertTrue(authToken.isUsed());
         verify(authTokenRepository).deleteByUserIdAndTokenType(existingUser.getId(), TokenType.REFRESH_TOKEN);
+        // Every reset link, the one just used included
+        verify(authTokenRepository).deleteByUserIdAndTokenType(existingUser.getId(), TokenType.PASSWORD_RESET);
         verify(authMailService).sendPasswordChangedNotification(existingUser);
     }
 

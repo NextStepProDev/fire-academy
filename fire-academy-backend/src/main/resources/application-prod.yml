@@ -12,6 +12,8 @@ spring:
           auth: true
           starttls:
             enable: true
+            # "enable" alone falls back to plain text when the server does not offer encryption.
+            required: true
 
 server:
   compression:
