@@ -34,7 +34,14 @@
   adres płaci za porównanie z atrapą — o tym samym koszcie, patrz niżej). Sama polityka blokady jest nietknięta, a licznik nadal nie rośnie
   w trakcie blokady, więc okna nie da się przedłużyć ponad 15 minut. **Nienaprawione świadomie:** pięć
   złych haseł nadal blokuje realnego klienta na 15 minut, więc kto zna adres, może go nękać — każda
-  poprawka wymienia to na ochronę przed zgadywaniem hasła, czyli jest decyzją produktową, nie łatką
+  poprawka wymienia to na ochronę przed zgadywaniem hasła, czyli jest decyzją produktową, nie łatką.
+  Próba, która **zakłada** blokadę (piąte złe hasło), też odpowiada „nieprawidłowe dane” — do 27.12.2026
+  zwracała komunikat o blokadzie i sama zdradzała istnienie konta
+- ⚠️ **Sprawdzanie obecnego hasła działa poza transakcją** (`UserService.changePassword`, `deleteMe`; 27.12.2026).
+  Licznik złych prób (`PasswordAttempts`) potrzebuje osobnego połączenia, więc w transakcji każde takie żądanie
+  trzymało jedno połączenie i czekało na drugie — 8 naraz zatrzymywało całą aplikację na 10 s. Zapis idzie
+  w osobnej, krótkiej transakcji, która jeszcze raz porównuje hash (reset hasła w międzyczasie wygrywa).
+  Pilnuje `shouldNotExhaustThePoolWhenManyWrongPasswordsArriveAtOnce`
 - **bcrypt z kosztem 12** (`SecurityConfig.BCRYPT_STRENGTH`, 03.12.2026; od `0e2e230` był 10 pod serwer
   z 1 GB RAM). Atrapa `AuthService.DUMMY_PASSWORD_HASH` **musi mieć ten sam koszt** — tańsza atrapa sprawia,
   że nieistniejący adres odpowiada szybciej i wraca enumeracja kont (pilnuje `AuthServiceTest`). Hash
@@ -49,6 +56,20 @@
 - **Bramka `architecture/RateLimitCoverageTest`** czyta z dysku wszystkie klasowe `@RequestMapping` z `api/**Controller.java` i wywala build, gdy: baza nie ma żadnego kubełka · baza wpada w `default` (wyjątki wyłącznie przez jawną allowlistę `INTENTIONALLY_GENERIC`, dziś tylko `/api/dev`) · baza i jej podścieżka trafiają w **różne** kubełki. Osobny test-strażnik pilnuje, że regex faktycznie coś znajduje — inaczej bramka przechodziłaby pusto i wyglądałaby identycznie jak taka, która nic nie sprawdza. **Dokładając kontroler, dopisz mu regułę w `RULES`** albo świadomie zostaw go w `default` i zapisz to w allowliście
 - `app.rate-limit.enabled` (domyślnie `true`) gasi filtr **wyłącznie na czas testu obciążeniowego** z jednego adresu, gdzie limiter mierzyłby sam siebie zamiast aplikacji. Nie ma go ani w profilu `dev`, ani w compose — trzeba podać jawnie
 - **Limit maili per adres, nie tylko per IP** (`AuthService.claimMailQuota`): `forgot-password` i `resend-verification` wysyłają wiadomość do **obcej** skrzynki na żądanie, więc sam limit per IP ich nie ogranicza — z rotujących adresów IP dało się bombardować cudzą skrzynkę i przy okazji spalić dobowy limit relaya Gmail (500), po czym **nikt** nie dostaje weryfikacji ani resetu. Wspólny licznik **3/godzinę na adres odbiorcy** (Caffeine w pamięci), liczony **tylko gdy mail faktycznie by poszedł**. Po wyczerpaniu odpowiedź jest **identyczna** jak zwykle — komunikat „za dużo maili" byłby wyrocznią zdradzającą, że konto istnieje (te endpointy są celowo anti-enumeracyjne)
+- **Budżet maili na niepotwierdzone adresy** (27.12.2026): rejestracja wybiera za każdym razem nowy adres, więc limit
+  per adres jej nie ogranicza. Dwa sufity: **30 rejestracji/h z jednej sieci** (`RateLimitFilter`, 429 z `Retry-After: 3600`)
+  i **250 maili/dobę łącznie** (`AuthService.UNVERIFIED_MAIL_PER_DAY`: rejestracja oraz ponowienie i reset dla kont
+  niepotwierdzonych). Druga połowa dobowego limitu Gmaila zostaje dla kont potwierdzonych. Po wyczerpaniu rejestracja
+  odmawia **przed** założeniem konta
+- **Limit zapisów: 20/dobę na konto** (`EnrollmentQuota`, wydarzenia i treningi cykliczne razem) — zapis i rezygnacja
+  w kółko wypalały dobowy limit maili. Rezygnacja celowo nie jest limitowana
+- **Treść żądania do 256 KB wszędzie poza uploadem** (`RequestBodyLimitFilter`, 413). nginx przepuszcza 15 MB na każdej
+  ścieżce, a JSON trafia do sterty w całości przed walidacją. O tym, co jest uploadem, decyduje kubełek `upload`
+  z `RateLimitFilter.RULES` — endpoint multipart, którego tam nie ma, dostanie teraz 413 na większym pliku
+- **`/oauth-callback` przyjmuje tokeny tylko z logowania rozpoczętego w tej samej karcie** (`utils/googleSignIn.ts`,
+  znacznik jednorazowy, ważny 10 min) i tylko przy `GOOGLE_LOGIN_ENABLED`. Inaczej link z cudzymi tokenami logował
+  odwiedzającego na konto nadawcy
+- **Konto admina usuwa tylko super-admin** (tak jak odbiera rolę) — `AdminUserService.delete`
 - **Konta publiczne** — logowanie/rejestracja dostępne dla każdego (`/logowanie`, `/rejestracja`); Navbar pokazuje „Zaloguj się" gościowi na wszystkich zakładkach. Zapis na wydarzenia wymaga konta. Admin trafia do panelu przez `/admin` (gdy zalogowany jako ADMIN). Rejestracja zapisuje zgodę RODO (`users.privacy_accepted_at`) + opcjonalną zgodę marketingową (`users.marketing_consent_at`). **Google OAuth**: zgody domykane na `/uzupelnij-profil` (polityka obowiązkowa, marketing opcjonalny) — `OAuth2UserService.createNewUser` celowo nie ustawia zgód
 - Strony utility (verify-email, reset-password, forgot-password, resend-verification) pozostają na root level (linki z maili)
 

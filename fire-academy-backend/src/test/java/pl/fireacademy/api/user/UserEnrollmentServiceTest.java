@@ -39,6 +39,7 @@ class UserEnrollmentServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private EnrollmentMailService enrollmentMailService;
     @Mock private MessageService msg;
+    @Mock private EnrollmentQuota enrollmentQuota;
 
     @InjectMocks private UserEnrollmentService service;
 

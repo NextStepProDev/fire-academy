@@ -4,7 +4,9 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import pl.fireacademy.api.NotFoundException;
 import pl.fireacademy.api.trainingcalendar.TrainingPhotoService;
@@ -25,6 +27,7 @@ import pl.fireacademy.infrastructure.storage.FileStorageService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -44,13 +47,15 @@ public class UserService {
     private final TrainingEnrollmentService trainingEnrollmentService;
     private final TrainingPhotoService trainingPhotoService;
     private final PasswordAttempts passwordAttempts;
+    private final TransactionTemplate transaction;
 
     public UserService(UserRepository userRepository, AuthTokenRepository authTokenRepository,
                        EnrollmentErasureService enrollmentErasureService, EnrollmentMailService enrollmentMailService,
                        PasswordEncoder passwordEncoder, MessageService msg, JwtAuthenticationFilter jwtAuthenticationFilter,
                        FileStorageService fileStorageService, AdminEmailConfig adminEmailConfig,
                        PasswordPolicyValidator passwordPolicy, TrainingEnrollmentService trainingEnrollmentService,
-                       TrainingPhotoService trainingPhotoService, PasswordAttempts passwordAttempts) {
+                       TrainingPhotoService trainingPhotoService, PasswordAttempts passwordAttempts,
+                       PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.authTokenRepository = authTokenRepository;
         this.enrollmentErasureService = enrollmentErasureService;
@@ -64,6 +69,7 @@ public class UserService {
         this.trainingEnrollmentService = trainingEnrollmentService;
         this.trainingPhotoService = trainingPhotoService;
         this.passwordAttempts = passwordAttempts;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     public UserDtos.UserResponse getMe(UUID userId) {
@@ -84,7 +90,10 @@ public class UserService {
         return toResponse(user);
     }
 
-    @Transactional
+    // Intentionally NOT @Transactional, like AuthService.login: BCrypt and the breached-password lookup are
+    // slow, and counting a wrong password needs a connection of its own. Inside a transaction every such
+    // request held one connection while waiting for a second, so eight at once emptied the pool and the
+    // whole application stood still until the wait timed out.
     public void changePassword(UUID userId, UserDtos.ChangePasswordRequest request) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
@@ -93,12 +102,17 @@ public class UserService {
         }
         requireCurrentPassword(user, request.currentPassword());
         passwordPolicy.validate(request.newPassword(), user.getEmail(), user.getFirstName(), user.getLastName());
-        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-        userRepository.save(user);
-        // Changing the password is how a user secures a compromised account, so it must also cut the
-        // sessions the attacker holds: drop every refresh token (same as a password reset does). Without
-        // this a stolen refresh token stayed usable for its full 7-day lifetime after the "fix".
-        authTokenRepository.deleteByUserIdAndTokenType(userId, TokenType.REFRESH_TOKEN);
+        String newHash = passwordEncoder.encode(request.newPassword());
+        transaction.executeWithoutResult(status -> {
+            User current = reloadWithSamePassword(user);
+            current.setPasswordHash(newHash);
+            current.resetFailedLoginAttempts();
+            userRepository.save(current);
+            // Changing the password is how a user secures a compromised account, so it must also cut the
+            // sessions the attacker holds: drop every refresh token (same as a password reset does). Without
+            // this a stolen refresh token stayed usable for its full 7-day lifetime after the "fix".
+            authTokenRepository.deleteByUserIdAndTokenType(userId, TokenType.REFRESH_TOKEN);
+        });
         jwtAuthenticationFilter.evictUser(userId);
     }
 
@@ -106,13 +120,17 @@ public class UserService {
             @CacheEvict(value = CacheConfig.EVENTS, allEntries = true),
             @CacheEvict(value = CacheConfig.EVENT, allEntries = true)
     })
-    @Transactional
+    // Not @Transactional for the same reason as changePassword; the deletion itself runs in one below.
     public void deleteMe(UUID userId, UserDtos.DeleteAccountRequest request) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
         if (user.getPasswordHash() != null) {
             requireCurrentPassword(user, request.password());
         }
+        transaction.executeWithoutResult(status -> deleteOwnAccount(reloadWithSamePassword(user)));
+    }
+
+    private void deleteOwnAccount(User user) {
         // We capture the data for the notification before deletion (after delete the entity is detached).
         String fullName = user.getFullName();
         String email = user.getEmail();
@@ -167,9 +185,11 @@ public class UserService {
 
     /**
      * The same lockout as login (5 wrong → 15 minutes): refused while locked, counted when wrong,
-     * reset when right. Without it these endpoints were an unlimited password oracle for anyone
-     * holding a stolen access token. The count is written by {@link PasswordAttempts} in its own
-     * transaction — see there.
+     * reset once the password change goes through. Without it these endpoints were an unlimited
+     * password oracle for anyone holding a stolen access token. The count is written by
+     * {@link PasswordAttempts}.
+     *
+     * <p>⚠️ Call it with no transaction open: it runs BCrypt and may need a second connection.
      *
      * <p>The lock is reported before the password is checked, the reverse of login. Login checks
      * first so the lockout notice cannot reveal that an address has an account; here the caller is
@@ -186,10 +206,19 @@ public class UserService {
             }
             throw new IllegalArgumentException(msg.get("user.password.invalid"));
         }
-        if (user.getFailedLoginAttempts() > 0) {
-            user.resetFailedLoginAttempts();
-            userRepository.save(user);
+    }
+
+    /**
+     * The account as it is now, inside the caller's transaction. The password was checked against an
+     * earlier read, so a reset that landed in between must win: whoever knew the old one is refused.
+     */
+    private User reloadWithSamePassword(User checked) {
+        User current = userRepository.findById(checked.getId())
+            .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
+        if (!Objects.equals(current.getPasswordHash(), checked.getPasswordHash())) {
+            throw new IllegalArgumentException(msg.get("user.password.invalid"));
         }
+        return current;
     }
 
     // The shared "tail" of account deletion: anonymizing/freeing enrollments (GDPR), deleting the avatar,

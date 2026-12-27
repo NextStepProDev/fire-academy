@@ -661,4 +661,44 @@ class RateLimitFilterTest {
         filter.doFilterInternal(neighbour, response, new org.springframework.mock.web.MockFilterChain());
         assertEquals(200, response.getStatus());
     }
+
+    @Test
+    void shouldLimitRegistrationsPerHourAndNotJustPerMinute() throws ServletException, IOException {
+        // Given: a sender who stays under the per-minute ceiling by waiting, simulated with a fresh
+        // minute counter for every batch
+        when(messageSource.getMessage(eq("rate.limit.exceeded"), isNull(), any(Locale.class)))
+            .thenReturn("Zbyt wiele żądań");
+        for (int i = 0; i < RateLimitFilter.REGISTER_HOURLY_LIMIT; i++) {
+            if (i % 10 == 0) startANewMinute();
+            assertEquals(200, register("10.9.9.9").getStatus());
+        }
+        startANewMinute();
+
+        // When
+        MockHttpServletResponse refused = register("10.9.9.9");
+
+        // Then: refused for an hour, while signing in and other networks are untouched
+        assertEquals(429, refused.getStatus());
+        assertEquals("3600", refused.getHeader("Retry-After"));
+        assertEquals(200, register("10.9.9.10").getStatus());
+        MockHttpServletRequest login = new MockHttpServletRequest("POST", "/api/auth/login");
+        login.setRemoteAddr("10.9.9.9");
+        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
+        filter.doFilterInternal(login, loginResponse, filterChain);
+        assertEquals(200, loginResponse.getStatus());
+    }
+
+    private MockHttpServletResponse register(String ip) throws ServletException, IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/register");
+        request.setRemoteAddr(ip);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilterInternal(request, response, filterChain);
+        return response;
+    }
+
+    private void startANewMinute() {
+        var minuteCounters = (com.github.benmanes.caffeine.cache.Cache<?, ?>)
+            org.springframework.test.util.ReflectionTestUtils.getField(filter, "requestCounts");
+        minuteCounters.invalidateAll();
+    }
 }

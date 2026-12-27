@@ -1973,4 +1973,41 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
         assertAmount(body, "$[0].monthlyAmount", 90L * (remaining - 1));
         assertAmount(body, "$[0].pendingRefundAmount", 0);
     }
+
+    @Test
+    void shouldNotReviveASubscriptionThatEndedInThePast() throws Exception {
+        // Given: a subscription that ended last month
+        TrainingSlot slot = seedSlot(1);
+        String token = userToken();
+        var user = userRepository.findById(regularUserId()).orElseThrow();
+        var ended = trainingEnrollmentRepository.save(new TrainingEnrollment(
+                slot, user, YearMonth.now().minusMonths(3), YearMonth.now().minusMonths(1)));
+
+        // When: its owner "cancels" it again
+        mockMvc.perform(delete("/api/user/training-enrollments/" + ended.getId())
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isConflict());
+
+        // Then: the end stays where it was and the place is still free
+        assertEquals(YearMonth.now().minusMonths(1),
+                trainingEnrollmentRepository.findById(ended.getId()).orElseThrow().getEndMonth());
+        assertEquals(1, availableSpots(CURRENT, slot.getId()));
+    }
+
+    @Test
+    void shouldNotMailAgainWhenACancelledSubscriptionIsCancelledAgain() throws Exception {
+        TrainingSlot slot = seedSlot(8);
+        String token = userToken();
+        enroll(token, slot.getId(), "{\"startMonth\":\"" + CURRENT + "\"}");
+        UUID id = trainingEnrollmentRepository.findActiveByUser(regularUserId(), CURRENT).getFirst().getId();
+
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(delete("/api/user/training-enrollments/" + id)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+        }
+
+        // verify() without times() means exactly once
+        verify(trainingMail).sendCancellationConfirmation(eq(USER_EMAIL), anyString(), any(), any());
+    }
 }

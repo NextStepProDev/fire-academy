@@ -329,10 +329,12 @@ export function AdminUsers() {
                           >
                             <LogOut className="w-4 h-4" />
                           </Button>
-                          {!u.superAdmin && !isSelf && (
+                          {!u.superAdmin && !isSelf && (u.role !== 'ADMIN' || isSuperAdmin) && (
                             <Button
                               variant="danger"
                               size="sm"
+                              title={t('users.deleteTitle')}
+                              aria-label={t('users.deleteTitle')}
                               onClick={() => { setNotifyOnDelete(true); setToDelete(u) }}
                             >
                               <Trash2 className="w-4 h-4" />

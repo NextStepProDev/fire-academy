@@ -42,6 +42,7 @@ class UserServiceTest {
     @Mock private pl.fireacademy.api.trainingcalendar.TrainingPhotoService trainingPhotoService;
 
     @Mock private PasswordAttempts passwordAttempts;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @InjectMocks private UserService service;
 
     private User user;
@@ -119,6 +120,23 @@ class UserServiceTest {
 
         // Then: every refresh token dies with the old password, so a stolen session cannot survive it
         verify(authTokenRepository).deleteByUserIdAndTokenType(userId, TokenType.REFRESH_TOKEN);
+    }
+
+    @Test
+    void shouldRefuseTheChangeWhenThePasswordWasResetWhileItWasBeingChecked() throws Exception {
+        // Given: between the check and the write, the owner reset the password by e-mail
+        User afterReset = new User("jan@test.com", "Jan", "Kowalski", "123456789");
+        setId(afterReset, userId);
+        afterReset.setPasswordHash("hash-after-reset");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user), Optional.of(afterReset));
+        when(passwordEncoder.matches("OldPassword", "encoded-password")).thenReturn(true);
+        when(passwordEncoder.encode("NewPassword123")).thenReturn("new-encoded");
+
+        // When / Then: whoever knew only the old one must not overwrite it
+        assertThrows(IllegalArgumentException.class,
+            () -> service.changePassword(userId, new ChangePasswordRequest("OldPassword", "NewPassword123")));
+        assertEquals("hash-after-reset", afterReset.getPasswordHash());
+        verify(userRepository, never()).save(any());
     }
 
     @Test

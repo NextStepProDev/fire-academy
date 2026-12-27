@@ -56,6 +56,7 @@ public class TrainingEnrollmentService {
     private final UserRepository userRepository;
     private final MessageService msg;
     private final TrainingMailService trainingMail;
+    private final EnrollmentQuota enrollmentQuota;
 
     public TrainingEnrollmentService(TrainingEnrollmentRepository enrollmentRepository,
                                      TrainingSlotRepository slotRepository,
@@ -67,7 +68,8 @@ public class TrainingEnrollmentService {
                                      TrainingRefundRepository refundRepository,
                                      UserRepository userRepository,
                                      MessageService msg,
-                                     TrainingMailService trainingMail) {
+                                     TrainingMailService trainingMail,
+                                     EnrollmentQuota enrollmentQuota) {
         this.enrollmentRepository = enrollmentRepository;
         this.slotRepository = slotRepository;
         this.cancelledSessionRepository = cancelledSessionRepository;
@@ -79,6 +81,7 @@ public class TrainingEnrollmentService {
         this.userRepository = userRepository;
         this.msg = msg;
         this.trainingMail = trainingMail;
+        this.enrollmentQuota = enrollmentQuota;
     }
 
     @Transactional
@@ -124,6 +127,7 @@ public class TrainingEnrollmentService {
         var user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
 
+        enrollmentQuota.claim(userId);
         var saved = enrollmentRepository.save(new TrainingEnrollment(slot, user, start, end));
 
         var info = slotInfo(slot);
@@ -193,6 +197,17 @@ public class TrainingEnrollmentService {
             throw new NotFoundException(msg.get("trainingenrollment.not.found"));
         }
         var current = YearMonth.now();
+        var endMonth = te.getEndMonth();
+        // Cancelling may only ever shorten a subscription. Writing the current month over an end month
+        // that has already passed would bring the subscription back to life, in a slot that may have
+        // been full or closed since.
+        if (endMonth != null && endMonth.isBefore(current)) {
+            throw new IllegalStateException(msg.get("trainingenrollment.ended"));
+        }
+        // Already ends this month: nothing to change, so nobody gets another pair of mails either.
+        if (current.equals(endMonth)) {
+            return;
+        }
         var slot = te.getSlot();
         var user = te.getUser();
         var info = slotInfo(slot);

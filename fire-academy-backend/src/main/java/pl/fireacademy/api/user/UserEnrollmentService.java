@@ -38,17 +38,20 @@ public class UserEnrollmentService {
     private final UserRepository userRepository;
     private final EnrollmentMailService enrollmentMailService;
     private final MessageService msg;
+    private final EnrollmentQuota enrollmentQuota;
 
     public UserEnrollmentService(EnrollmentRepository enrollmentRepository,
                                  EventRepository eventRepository,
                                  UserRepository userRepository,
                                  EnrollmentMailService enrollmentMailService,
-                                 MessageService msg) {
+                                 MessageService msg,
+                                 EnrollmentQuota enrollmentQuota) {
         this.enrollmentRepository = enrollmentRepository;
         this.eventRepository = eventRepository;
         this.userRepository = userRepository;
         this.enrollmentMailService = enrollmentMailService;
         this.msg = msg;
+        this.enrollmentQuota = enrollmentQuota;
     }
 
     @Caching(evict = {
@@ -91,6 +94,7 @@ public class UserEnrollmentService {
             throw new IllegalStateException(msg.get("enrollment.event.full"));
         }
 
+        enrollmentQuota.claim(userId);
         String note = Enrollment.normalizeNote(request.note());
         enrollmentRepository.save(Enrollment.forUser(event, user, note, false));
 

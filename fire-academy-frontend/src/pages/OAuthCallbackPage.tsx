@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { consumeRedirectPath } from '../utils/redirect'
 import { needsProfileCompletion } from '../utils/profileCompletion'
+import { GOOGLE_LOGIN_ENABLED } from '../config/features'
+import { consumeGoogleSignInStarted } from '../utils/googleSignIn'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 
 /**
@@ -39,7 +41,10 @@ export function OAuthCallbackPage() {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
 
-    if (!tokens) {
+    // Tokens are accepted only as the end of a sign-in this tab started. The route exists even while the
+    // feature is off, and anyone can put their own tokens in a link to it (see googleSignIn.ts).
+    const startedHere = consumeGoogleSignInStarted()
+    if (!tokens || !GOOGLE_LOGIN_ENABLED || !startedHere) {
       navigate('/logowanie', { replace: true })
       return
     }
