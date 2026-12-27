@@ -84,14 +84,20 @@ public class AttachmentService {
      * A copied session without its materials is a title and nothing else — the videos are the plan.
      * A VIDEO copy points at the same library row (correcting the name there still fixes it
      * everywhere); a LINK is duplicated, since it belongs to the training rather than to a library.
+     * <p>
+     * A client's own copy leaves the clips behind: a clip in use cannot be deleted, so every copy would
+     * pin the coach's library in a place the coach does not see.
      */
     @Transactional
-    public void copyBetweenTrainings(UUID sourceTrainingId, PersonalTraining target) {
+    public void copyBetweenTrainings(UUID sourceTrainingId, PersonalTraining target, boolean byAdmin) {
         int position = 0;
         for (TrainingAttachment source : repository.findForTrainings(List.of(sourceTrainingId))) {
             ExerciseVideo video = source.getVideo();
             TrainingAttachment copy;
             if (video != null) {
+                if (!byAdmin) {
+                    continue;
+                }
                 copy = TrainingAttachment.video(video, source.getLabel(), position++);
             } else if (source.getUrl() != null) {
                 copy = TrainingAttachment.link(source.getUrl(), source.getLabel(), position++);

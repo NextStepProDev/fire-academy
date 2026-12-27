@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
@@ -23,6 +24,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") UUID id);
+
+    /** Every avatar an account still points at — the other half of the orphan sweep. */
+    @Query("SELECT u.avatarFilename FROM User u WHERE u.avatarFilename IS NOT NULL")
+    Set<String> findAllAvatarFilenames();
 
     // Full list (e.g. "send to everyone" email) — not paginated.
     List<User> findAllByOrderByCreatedAtDesc();

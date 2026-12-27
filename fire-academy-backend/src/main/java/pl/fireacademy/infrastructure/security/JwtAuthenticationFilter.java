@@ -15,6 +15,8 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.filter.OncePerRequestFilter;
 import pl.fireacademy.domain.user.User;
 import pl.fireacademy.domain.user.UserRepository;
@@ -44,8 +46,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             .build();
     }
 
+    /**
+     * Forgets the cached account. Inside a transaction it happens again after the commit: until then another
+     * request still reads the old row, and would put the old role back for another minute.
+     */
     public void evictUser(UUID userId) {
         userCache.invalidate(userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    userCache.invalidate(userId);
+                }
+            });
+        }
     }
 
     @Override

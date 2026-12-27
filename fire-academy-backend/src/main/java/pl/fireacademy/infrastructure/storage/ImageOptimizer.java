@@ -152,10 +152,10 @@ public class ImageOptimizer {
         BufferedImage image = decode(originalBytes);
 
         if (image == null) {
-            // Either WebP (the JDK ships no reader, so it passes through untouched) or a damaged file.
+            // Either WebP (the JDK ships no reader, so it passes through with only its metadata removed) or a damaged file.
             // Which of the two it is, is settled by the signature check in LocalFileStorageService —
             // this class only reports that nothing could be decoded.
-            return new OptimizedImage(new ByteArrayInputStream(originalBytes), extension, false, 0, 0);
+            return new OptimizedImage(new ByteArrayInputStream(ImageMetadata.strip(originalBytes)), extension, false, 0, 0);
         }
 
         boolean needsResize = image.getWidth() > profile.maxDimension() || image.getHeight() > profile.maxDimension();
@@ -163,7 +163,7 @@ public class ImageOptimizer {
 
         if (!needsResize && !needsCompression && !profile.forceReencode()) {
             log.debug("Image already optimized ({}×{}, {} KB) — skipping", image.getWidth(), image.getHeight(), originalBytes.length / 1024);
-            return new OptimizedImage(new ByteArrayInputStream(JpegMetadata.strip(originalBytes)), extension, true,
+            return new OptimizedImage(new ByteArrayInputStream(ImageMetadata.strip(originalBytes)), extension, true,
                     image.getWidth(), image.getHeight());
         }
 

@@ -336,6 +336,23 @@ bez sprawdzenia wymiarów alokuje ~4 bajty na piksel, więc 1,5 MB JPEG opisują
 zjada ~400 MB w kontenerze z `mem_limit: 384m`. Wymiary czyta się teraz **z nagłówka**
 (`ImageIO.getImageReaders`), przed dotknięciem pikseli, i odrzuca za duże (aktualne liczby i rachunek → [`API.md`](API.md)).
 
+### Zapis zdjęcia: sprawdź → zapisz plik → sprawdź jeszcze raz
+
+Od 27.12.2026 (audyt kalendarza 1:1) `addPhotoComment` i `uploadAvatar` **nie są** w całości
+transakcyjne. Dekodowanie czeka na swoją kolej do 10 s, a transakcja trzymałaby przez ten czas jedno
+z pięciu połączeń z bazą — pięć zdjęć naraz zatrzymywało całą aplikację. Plik powstaje więc bez
+połączenia, a potem w krótkiej transakcji, na **zablokowanym wierszu podopiecznego**, limity są
+sprawdzane drugi raz. Gdy zapis się nie uda, plik jest od razu kasowany: wcześniej za długi podpis
+zostawiał na dysku plik, którego żaden limit nie liczył. **Nie dokładać tu `@Transactional`.**
+
+### Limity wpisów, komentarzy i wieku pomiaru
+
+Strona kalendarza i wątek komentarzy są wczytywane w całości, więc sam limit 62 dni niczego nie
+ograniczał. Od 27.12.2026: **15 wpisów na dzień** podopiecznego (treningi i zadania razem; liczy się
+tworzenie, duplikat, wklejenie i zmiana daty, dla obu stron), **200 komentarzy** pod treningiem,
+pomiar wagi **najwyżej sprzed 10 lat**. Na produkcji najpełniejszy dzień miał wtedy 4 wpisy.
+Edycja bez zmiany daty działa także w pełnym dniu.
+
 ### Dlaczego `private, no-store`, a nie publiczny cache
 
 `/api/files` oddaje pliki bez logowania, z `max-age=7d, public` — i przyjmował **dowolny** folder
@@ -368,7 +385,8 @@ stąd trzy jawne `purge*`. Każdy z nich siedzi jednak w transakcji, która moż
 `LocalFileStorageService.delete` błędy tylko loguje. Bez zamiatarki jeden zgubiony `delete` to
 trwały wyciek; z nią — plik żyje najwyżej do rana. Pliki młodsze niż godzina są pomijane, bo
 upload między odczytem wierszy a listingiem katalogu wyglądałby jak sierota, a skasowanie zdjęcia
-tuż po wysłaniu jest znacznie gorsze niż zamiecenie go dobę później.
+tuż po wysłaniu jest znacznie gorsze niż zamiecenie go dobę później. Od 27.12.2026 ta sama
+zamiatarka (`OrphanFileSweeper`) obejmuje też `avatars/`.
 
 ### Zdjęcie flagi `is_athlete` nic nie kasuje
 
@@ -430,7 +448,7 @@ Zasady, które łatwo po cichu złamać przy kolejnej zmianie. Każda ma test, k
 
 **Wklejenie trafia tam, gdzie patrzy trener — nigdy „do właściciela źródła".** Schowek celowo przeżywa zmianę podopiecznego, więc `sourceId` sam w sobie nie mówi, gdzie ma wylądować wpis; bez `targetAthleteId` serwer zgadywał podopiecznego źródła i każde wklejenie po przełączeniu osoby cicho lądowało u poprzedniej (błąd zgłoszony 2026-08-04). Trener wysyła id kalendarza z ekranu, podopieczny może wskazać tylko siebie (inaczej 404, jak wszędzie w tym module). **Przeniesienie (MOVE) między osobami to kopia + usunięcie oryginału**, nie przepięcie wiersza: odhaczenie, RPE i wątek komentarzy to dane zdrowotne jednej osoby i nie mogą wypłynąć pod cudzym nazwiskiem — a strona źródłowa dostaje zwykłe powiadomienie o usunięciu.
 
-**Kopia treningu zabiera materiały.** `duplicate` i `paste`-COPY przepisują załączniki (`AttachmentService.copyBetweenTrainings`); VIDEO wskazuje ten sam wiersz biblioteki, LINK jest duplikowany. Wcześniej kopia przychodziła jako sam tytuł — a filmy są treścią planu.
+**Kopia treningu zabiera materiały.** `duplicate` i `paste`-COPY przepisują załączniki (`AttachmentService.copyBetweenTrainings`); VIDEO wskazuje ten sam wiersz biblioteki, LINK jest duplikowany. Wcześniej kopia przychodziła jako sam tytuł — a filmy są treścią planu. **Wyjątek (27.12.2026): kopia robiona przez podopiecznego nie zabiera filmów z biblioteki** (linki zabiera) — każda kopia blokowałaby trenerowi usunięcie filmu w miejscu, którego nie widzi.
 
 **Kontrakt `attachments`: `null` = nie ruszaj · `[]` = wyczyść · lista = zamień.** Przesunięcie treningu wysyła cały obiekt; potraktowanie braku listy jako „wyczyść" po cichu gubi materiały, których edycja nie dotykała.
 

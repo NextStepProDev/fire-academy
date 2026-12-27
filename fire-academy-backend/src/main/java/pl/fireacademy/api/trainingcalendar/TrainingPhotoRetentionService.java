@@ -1,17 +1,14 @@
 package pl.fireacademy.api.trainingcalendar;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.fireacademy.domain.training.TrainingComment;
 import pl.fireacademy.domain.training.TrainingCommentRepository;
 import pl.fireacademy.infrastructure.storage.FileStorageService;
+import pl.fireacademy.infrastructure.storage.OrphanFileSweeper;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Keeps the training photo folder honest, in two passes.
@@ -30,22 +27,16 @@ import java.util.Set;
 @Service
 public class TrainingPhotoRetentionService {
 
-    private static final Logger log = LoggerFactory.getLogger(TrainingPhotoRetentionService.class);
-
-    /**
-     * A file younger than this is left alone by the orphan sweep. The set of known filenames is read
-     * before the folder is listed, so an upload landing between the two would look orphaned — and
-     * deleting a photo somebody just sent is far worse than sweeping it a day later.
-     */
-    private static final Duration ORPHAN_GRACE = Duration.ofHours(1);
-
     private final TrainingCommentRepository commentRepository;
     private final FileStorageService storage;
+    private final OrphanFileSweeper sweeper;
 
     public TrainingPhotoRetentionService(TrainingCommentRepository commentRepository,
-                                         FileStorageService storage) {
+                                         FileStorageService storage,
+                                         OrphanFileSweeper sweeper) {
         this.commentRepository = commentRepository;
         this.storage = storage;
+        this.sweeper = sweeper;
     }
 
     /**
@@ -74,28 +65,6 @@ public class TrainingPhotoRetentionService {
     /** Files on disk that no row claims any more — the safety net under every other delete path. */
     @Transactional(readOnly = true)
     public int deleteOrphans() {
-        Set<String> known = commentRepository.findAllPhotoFilenames();
-        Instant cutoff = Instant.now().minus(ORPHAN_GRACE);
-
-        int removed = 0;
-        for (String filename : storage.listFilenames(TrainingPhotoService.FOLDER)) {
-            if (known.contains(filename)) {
-                continue;
-            }
-            try {
-                if (storage.getLastModified(TrainingPhotoService.FOLDER, filename).isAfter(cutoff)) {
-                    continue;
-                }
-                storage.delete(TrainingPhotoService.FOLDER, filename);
-                removed++;
-            } catch (IllegalArgumentException e) {
-                // A name this service never wrote — nothing put it there but a hand. Skipped rather
-                // than deleted, because we do not destroy files we cannot account for; caught rather
-                // than propagated, because one stray name must not stop the pass that removes
-                // everybody else's expired health data.
-                log.warn("Skipping unrecognised file in {}: {}", TrainingPhotoService.FOLDER, filename);
-            }
-        }
-        return removed;
+        return sweeper.sweep(TrainingPhotoService.FOLDER, commentRepository.findAllPhotoFilenames());
     }
 }

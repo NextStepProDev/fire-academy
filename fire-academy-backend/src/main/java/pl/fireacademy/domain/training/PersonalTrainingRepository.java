@@ -28,6 +28,9 @@ public interface PersonalTrainingRepository extends JpaRepository<PersonalTraini
                                      @Param("from") LocalDate from,
                                      @Param("to") LocalDate to);
 
+    /** Entries in one client's day, trainings and tasks together. */
+    long countByAthleteIdAndDate(UUID athleteId, LocalDate date);
+
     /**
      * Trainings the other side touched that this viewer has not caught up with.
      * <p>

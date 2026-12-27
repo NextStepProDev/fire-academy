@@ -85,7 +85,7 @@ final class JpegMetadata {
     }
 
     /** The EXIF orientation (1..8), or 1 when there is none or the block is damaged. */
-    private static int orientation(byte[] jpeg, int from, int end) {
+    static int orientation(byte[] jpeg, int from, int end) {
         try {
             ByteBuffer tiff = ByteBuffer.wrap(jpeg, from, end - from).slice();
             tiff.order(tiff.get(0) == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
@@ -106,13 +106,19 @@ final class JpegMetadata {
 
     private static void writeOrientation(ByteArrayOutputStream out, int orientation) {
         ByteBuffer segment = ByteBuffer.allocate(36); // big-endian throughout
-        segment.putShort((short) 0xFFE1).putShort((short) 34).put(EXIF);
-        segment.put((byte) 'M').put((byte) 'M').putShort((short) 42).putInt(8);
-        segment.putShort((short) 1);
-        segment.putShort((short) ORIENTATION_TAG).putShort((short) 3).putInt(1);
-        segment.putShort((short) orientation).putShort((short) 0);
-        segment.putInt(0);
+        segment.putShort((short) 0xFFE1).putShort((short) 34).put(EXIF).put(orientationOnly(orientation));
         out.write(segment.array(), 0, segment.capacity());
+    }
+
+    /** An EXIF block that says which way up the picture goes and nothing else. */
+    static byte[] orientationOnly(int orientation) {
+        ByteBuffer tiff = ByteBuffer.allocate(26);
+        tiff.put((byte) 'M').put((byte) 'M').putShort((short) 42).putInt(8);
+        tiff.putShort((short) 1);
+        tiff.putShort((short) ORIENTATION_TAG).putShort((short) 3).putInt(1);
+        tiff.putShort((short) orientation).putShort((short) 0);
+        tiff.putInt(0);
+        return tiff.array();
     }
 
     private static boolean startsWith(byte[] bytes, int from, int end, byte[] prefix) {
