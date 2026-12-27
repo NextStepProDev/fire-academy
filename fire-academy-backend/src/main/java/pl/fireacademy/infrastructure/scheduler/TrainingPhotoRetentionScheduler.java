@@ -5,9 +5,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import pl.fireacademy.api.trainingcalendar.TrainingPhotoRetentionService;
+import pl.fireacademy.api.user.AvatarCleanupService;
 
 /**
- * Nightly trigger for the training photo passes. Holds the schedule and nothing else.
+ * Nightly trigger for the training photo passes and the avatar cleanup. Holds the schedule and nothing else.
  * <p>
  * The work itself lives in {@link TrainingPhotoRetentionService} deliberately. Both passes are
  * transactional, and a transaction only exists when a call arrives through Spring's proxy — a pass
@@ -21,9 +22,11 @@ public class TrainingPhotoRetentionScheduler {
     private static final Logger log = LoggerFactory.getLogger(TrainingPhotoRetentionScheduler.class);
 
     private final TrainingPhotoRetentionService retention;
+    private final AvatarCleanupService avatars;
 
-    public TrainingPhotoRetentionScheduler(TrainingPhotoRetentionService retention) {
+    public TrainingPhotoRetentionScheduler(TrainingPhotoRetentionService retention, AvatarCleanupService avatars) {
         this.retention = retention;
+        this.avatars = avatars;
     }
 
     @Scheduled(cron = "0 45 3 * * *")
@@ -32,6 +35,10 @@ public class TrainingPhotoRetentionScheduler {
         int orphans = retention.deleteOrphans();
         if (expired > 0 || orphans > 0) {
             log.info("Training photo sweep: {} expired, {} orphaned file(s) removed", expired, orphans);
+        }
+        int staleAvatars = avatars.deleteOrphans();
+        if (staleAvatars > 0) {
+            log.info("Avatar sweep: {} orphaned file(s) removed", staleAvatars);
         }
     }
 }

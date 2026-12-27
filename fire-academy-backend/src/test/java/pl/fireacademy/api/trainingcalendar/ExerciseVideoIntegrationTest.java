@@ -254,6 +254,39 @@ class ExerciseVideoIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldLeaveTheCoachsClipBehindWhenAClientCopiesTheirOwnEntry() throws Exception {
+        // Every copy of a clip keeps it from being deleted, so a client could pin the library for good.
+        String admin = adminToken();
+        String videoId = addVideo(admin, "Przysiad", "https://youtu.be/" + ID);
+        flagClient(admin);
+        String client = createUserAndGetToken("client@fireacademy.test", "Ala", "Testowa", UserRole.USER);
+        String own = JsonPath.read(mockMvc.perform(post("/api/user/my-training/trainings")
+                        .header("Authorization", "Bearer " + client)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                            {"date":"%s","title":"Sam sobie"}""".formatted(TOMORROW)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(put("/api/admin/personal-trainings/" + own)
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                            {"date":"%s","title":"Sam sobie","version":0,"attachments":[
+                              {"kind":"VIDEO","videoId":"%s"},
+                              {"kind":"LINK","url":"https://plan.example","label":"Rozpiska"}]}"""
+                                .formatted(TOMORROW, videoId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attachments.length()").value(2));
+
+        mockMvc.perform(post("/api/user/my-training/trainings/" + own + "/duplicate")
+                        .header("Authorization", "Bearer " + client)
+                        .contentType(APPLICATION_JSON).content("{}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attachments.length()").value(1))
+                .andExpect(jsonPath("$.attachments[0].kind").value("LINK"));
+    }
+
+    @Test
     void shouldIgnoreMaterialsAClientSendsWithTheirOwnTraining() throws Exception {
         // Hiding the picker kept the rule in the form alone: a request built by hand named a clip
         // by id and the attachment layer looked it up without asking who was calling. Nothing leaks

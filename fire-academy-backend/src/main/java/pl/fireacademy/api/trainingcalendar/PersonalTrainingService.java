@@ -41,6 +41,16 @@ public class PersonalTrainingService {
      */
     static final int MAX_RANGE_DAYS = 62;
 
+    /**
+     * Entries in one client's day. A calendar page loads every row of its range, so the number of days
+     * alone does not bound it. A full day holds a handful (the busiest so far had 4); this only stops a
+     * calendar from being filled until it no longer opens.
+     */
+    static final int MAX_ENTRIES_PER_DAY = 15;
+
+    /** Comments under one training, photos included. The thread is read whole. */
+    static final int MAX_COMMENTS_PER_TRAINING = 200;
+
     private static final int DEFAULT_DUPLICATE_OFFSET_DAYS = 7;
 
     /** The banner is an alert feed, not an archive — showing every deletion ever would bury the news. */
@@ -116,6 +126,7 @@ public class PersonalTrainingService {
     public PersonalTrainingResponse create(UUID athleteId, CreateTrainingRequest request, boolean byAdmin) {
         User athlete = access.requireAthlete(athleteId);
         validateTimes(request.startTime(), request.endTime());
+        requireRoomInDay(athleteId, request.date());
 
         // Absent kind means TRAINING: it is what almost every entry is, and what older clients send.
         TrainingKind kind = request.kind() == null ? TrainingKind.TRAINING : request.kind();
@@ -135,6 +146,9 @@ public class PersonalTrainingService {
         requireOwnEntry(training, viewerIsAdmin);
         requireCurrentVersion(training, request.version());
         validateTimes(request.startTime(), request.endTime());
+        if (!request.date().equals(training.getDate())) {
+            requireRoomInDay(training.getAthlete().getId(), request.date());
+        }
 
         training.edit(request.date(), request.startTime(), request.endTime(),
                 request.title().trim(), Strings.trimToNull(request.description()),
@@ -172,9 +186,11 @@ public class PersonalTrainingService {
         PersonalTraining source = access.requireTraining(trainingId, viewerId, viewerIsAdmin);
         requireOwnEntry(source, viewerIsAdmin);
         int offset = request.offsetDays() == null ? DEFAULT_DUPLICATE_OFFSET_DAYS : request.offsetDays();
+        LocalDate date = source.getDate().plusDays(offset);
+        requireRoomInDay(source.getAthlete().getId(), date);
         PersonalTraining copy = repository.saveAndFlush(
-                copyOf(source, source.getAthlete(), source.getDate().plusDays(offset), viewerIsAdmin));
-        attachments.copyBetweenTrainings(source.getId(), copy);
+                copyOf(source, source.getAthlete(), date, viewerIsAdmin));
+        attachments.copyBetweenTrainings(source.getId(), copy, viewerIsAdmin);
         return single(copy);
     }
 
@@ -195,11 +211,16 @@ public class PersonalTrainingService {
         // than admitting the source exists.
         requireOwnEntry(source, viewerIsAdmin);
         boolean acrossAthletes = !target.getId().equals(source.getAthlete().getId());
+        boolean staysInItsDay = request.mode() == PasteMode.MOVE && !acrossAthletes
+                && request.targetDate().equals(source.getDate());
+        if (!staysInItsDay) {
+            requireRoomInDay(target.getId(), request.targetDate());
+        }
 
         if (request.mode() == PasteMode.COPY || acrossAthletes) {
             PersonalTraining copy = copyOf(source, target, request.targetDate(), viewerIsAdmin);
             PersonalTraining saved = repository.saveAndFlush(copy);
-            attachments.copyBetweenTrainings(source.getId(), saved);
+            attachments.copyBetweenTrainings(source.getId(), saved, viewerIsAdmin);
             // A COPY leaves the original where it is, here as anywhere else; only a cut clears it.
             if (acrossAthletes && request.mode() == PasteMode.MOVE) {
                 deleteAndAnnounce(source, viewerIsAdmin);
@@ -278,6 +299,9 @@ public class PersonalTrainingService {
     public TrainingCommentResponse addComment(UUID trainingId, AddCommentRequest request,
                                               UUID viewerId, boolean viewerIsAdmin) {
         PersonalTraining training = access.requireTraining(trainingId, viewerId, viewerIsAdmin);
+        if (commentRepository.countByTrainingId(trainingId) >= MAX_COMMENTS_PER_TRAINING) {
+            throw new IllegalStateException(msg.get("personaltraining.comment.limit", MAX_COMMENTS_PER_TRAINING));
+        }
         User author = userRepository.findById(viewerId)
                 .orElseThrow(() -> new IllegalStateException(msg.get("error.user.not.found")));
         TrainingComment comment = new TrainingComment(training, author, viewerIsAdmin, request.body().trim());
@@ -431,6 +455,12 @@ public class PersonalTrainingService {
     private void requireCompletedStaysInPast(PersonalTraining training) {
         if (training.isCompleted() && training.start().isAfter(LocalDateTime.now())) {
             throw new IllegalStateException(msg.get("personaltraining.completed.future"));
+        }
+    }
+
+    private void requireRoomInDay(UUID athleteId, LocalDate date) {
+        if (repository.countByAthleteIdAndDate(athleteId, date) >= MAX_ENTRIES_PER_DAY) {
+            throw new IllegalStateException(msg.get("personaltraining.day.limit", MAX_ENTRIES_PER_DAY));
         }
     }
 

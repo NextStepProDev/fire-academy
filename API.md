@@ -28,6 +28,8 @@
 > ⚠️ **`delete()` w transakcji kasuje plik dopiero PO COMMIT-cie** (`DeferredDelete`, przeniesione z NSP 31.10.2026). Każde wywołanie kasuje plik razem ze zmianą wiersza (podmieniona grafika wydarzenia, wycofane zdjęcie, usunięte konto), a natychmiastowe skasowanie przy rollbacku zostawiało wiersz wskazujący na bajty, których już nie ma — zepsuty obrazek nienaprawialny z UI. Odwrotna awaria (sierota po padnięciu między commitem a skasowaniem) jest tańsza, bo zbiera ją nocna zamiatarka. Poza transakcją plik znika od razu. Testy integracyjne niczego nie wycofują (czyści je `cleanup.sql`), więc „plik zniknął" sprawdza się w nich wprost.
 >
 > ℹ️ **Polityki uploadu: `StorePolicy.DEFAULT` vs `TRAINING_PHOTO`.** Łańcuch kontroli (content-type → rozszerzenie → sygnatura → zgodność → dekodowanie) żyje w **jednej** metodzie `LocalFileStorageService.storeImage`; polityka to parametr, nie druga ścieżka. `TRAINING_PHOTO` dopuszcza **wyłącznie JPEG** i przekodowuje **zawsze** — bo tylko wtedy serwer zna prawdziwe wymiary, zdejmuje EXIF (z GPS) i wie, czym są bajty, które potem odda. WebP przechodzi niezdekodowany (brak czytnika w JDK) i dla danych zdrowotnych to za mało.
+>
+> ℹ️ **Obraz zapisywany bez przekodowania traci metadane** (`ImageMetadata`: JPEG, PNG i WebP — GPS, XMP, notatki tekstowe), zostaje tylko orientacja. Nowy format = dopisz go też tam.
 
 > ⚠️ **Parametr `month` jest ograniczony do ±60 miesięcy od dziś (`RequestParams.parseMonth`) — to sufit
 > na PRACĘ, nie reguła biznesowa.** `TrainingCreditService.liveAppliedFor` idzie miesiąc po miesiącu od

@@ -32,7 +32,7 @@ import java.util.UUID;
 
 @Service
 public class UserService {
-    private static final String AVATAR_FOLDER = "avatars";
+    static final String AVATAR_FOLDER = "avatars";
 
     private final UserRepository userRepository;
     private final AuthTokenRepository authTokenRepository;
@@ -259,12 +259,28 @@ public class UserService {
         authTokenRepository.deleteByUserIdAndTokenType(userId, TokenType.REFRESH_TOKEN);
     }
 
-    @Transactional
+    /**
+     * Not transactional as a whole: decoding waits for a permit, and a transaction would hold one of the
+     * few database connections for all that time. The file is stored first, then the name is swapped on a
+     * locked row — two uploads at once must each remove the file they replace, not both the same one.
+     */
     public UserDtos.UserResponse uploadAvatar(UUID userId, MultipartFile file) {
-        User user = userRepository.findById(userId)
+        if (!userRepository.existsById(userId)) {
+            throw new NotFoundException(msg.get("error.user.not.found"));
+        }
+        String filename = fileStorageService.store(AVATAR_FOLDER, file);
+        try {
+            return Objects.requireNonNull(transaction.execute(status -> replaceAvatar(userId, filename)));
+        } catch (RuntimeException e) {
+            fileStorageService.delete(AVATAR_FOLDER, filename);
+            throw e;
+        }
+    }
+
+    private UserDtos.UserResponse replaceAvatar(UUID userId, String filename) {
+        User user = userRepository.findByIdForUpdate(userId)
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
         String oldFilename = user.getAvatarFilename();
-        String filename = fileStorageService.store(AVATAR_FOLDER, file);
         user.setAvatarFilename(filename);
         userRepository.save(user);
         if (oldFilename != null) {
@@ -276,7 +292,7 @@ public class UserService {
 
     @Transactional
     public UserDtos.UserResponse deleteAvatar(UUID userId) {
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
         String oldFilename = user.getAvatarFilename();
         if (oldFilename != null) {

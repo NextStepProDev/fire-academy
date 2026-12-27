@@ -106,6 +106,19 @@ class AthleteWeightIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldRejectAWeighInFromTooLongAgo() throws Exception {
+        String client = flagClient();
+        weighIn(client, LocalDate.now().minusYears(10), "80.0");
+
+        mockMvc.perform(put("/api/user/my-training/weights")
+                        .header("Authorization", "Bearer " + client)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                            {"date":"%s","weightKg":74.2}""".formatted(LocalDate.now().minusYears(10).minusDays(1))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void shouldReturnTheTrendAlongsideEachReading() throws Exception {
         // The window is defined server-side once, so the chart never reimplements it.
         String client = flagClient();

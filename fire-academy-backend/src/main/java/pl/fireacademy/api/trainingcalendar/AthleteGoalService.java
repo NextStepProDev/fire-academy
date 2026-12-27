@@ -133,7 +133,7 @@ public class AthleteGoalService {
         if (currentTrendKg == null || trend.readings() < WeightTrendCalculator.MIN_READINGS_TO_CLOSE_GOAL) {
             return;
         }
-        List<AthleteGoal> reached = repository.findActive(athleteId).stream()
+        List<AthleteGoal> reached = repository.findActiveForUpdate(athleteId).stream()
                 .filter(g -> g.getKind() == GoalKind.WEIGHT)
                 .filter(g -> g.isMetBy(currentTrendKg))
                 .toList();
@@ -199,9 +199,11 @@ public class AthleteGoalService {
      * piece of their record that never got put away with it. A goal that is not theirs answers the
      * same 404 as one that does not exist, so a mistyped id cannot confirm that some other client's
      * goal is real.
+     * <p>
+     * Every caller writes, so the row is locked: a weigh-in may be closing the same goal right now.
      */
     private AthleteGoal requireGoal(UUID goalId) {
-        AthleteGoal goal = repository.findById(goalId)
+        AthleteGoal goal = repository.findByIdForUpdate(goalId)
                 .orElseThrow(() -> new NotFoundException(msg.get("athletegoal.not.found")));
         if (!goal.getAthlete().isAthlete()) {
             throw new NotFoundException(msg.get("athletegoal.not.found"));

@@ -36,7 +36,7 @@ public class AthleteWeightService {
     public enum Range {
         QUARTER(120),
         YEAR(365),
-        /** Everything ever recorded. Bounded in practice by one row per day since the account began. */
+        /** Everything ever recorded: at most one row per day, going back {@link #MAX_AGE_YEARS} years. */
         ALL(0);
 
         private final int days;
@@ -49,6 +49,9 @@ public class AthleteWeightService {
             return this == ALL ? LocalDate.of(1900, 1, 1) : today.minusDays(days - 1L);
         }
     }
+
+    /** Oldest reading accepted. Without a limit a client could fill the ALL range back to 1900. */
+    static final int MAX_AGE_YEARS = 10;
 
     private final AthleteWeightRepository repository;
     private final TrainingAccessService access;
@@ -155,6 +158,9 @@ public class AthleteWeightService {
         LocalDate date = request.date() == null ? LocalDate.now() : request.date();
         if (date.isAfter(LocalDate.now())) {
             throw new IllegalArgumentException(msg.get("athleteweight.future"));
+        }
+        if (date.isBefore(LocalDate.now().minusYears(MAX_AGE_YEARS))) {
+            throw new IllegalArgumentException(msg.get("athleteweight.too.old", MAX_AGE_YEARS));
         }
         // Belt and braces with the DB CHECK: a slipped decimal point (7.42 instead of 74.2) is the
         // realistic typo here, and it would otherwise poison the trend for a fortnight.

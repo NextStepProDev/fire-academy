@@ -1,12 +1,15 @@
 package pl.fireacademy.domain.training;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface AthleteGoalRepository extends JpaRepository<AthleteGoal, UUID> {
@@ -21,6 +24,19 @@ public interface AthleteGoalRepository extends JpaRepository<AthleteGoal, UUID> 
         WHERE g.athlete.id = :athleteId AND g.achievedAt IS NULL
         """)
     List<AthleteGoal> findActive(@Param("athleteId") UUID athleteId);
+
+    /** The active goals, held until the transaction ends. A goal closed while this waited is left out. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT g FROM AthleteGoal g
+        WHERE g.athlete.id = :athleteId AND g.achievedAt IS NULL
+        """)
+    List<AthleteGoal> findActiveForUpdate(@Param("athleteId") UUID athleteId);
+
+    /** One goal, held until the transaction ends: a weigh-in and the coach may change it at the same moment. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT g FROM AthleteGoal g WHERE g.id = :id")
+    Optional<AthleteGoal> findByIdForUpdate(@Param("id") UUID id);
 
     /** The trophy case: everything ever achieved, newest first. */
     @Query("""

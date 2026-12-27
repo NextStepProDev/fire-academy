@@ -5,7 +5,9 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import pl.fireacademy.api.NotFoundException;
 import pl.fireacademy.api.Strings;
@@ -26,6 +28,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -84,19 +87,22 @@ public class TrainingPhotoService {
     private final FileStorageService storage;
     private final MessageService msg;
     private final EntityManager entityManager;
+    private final TransactionTemplate transaction;
 
     public TrainingPhotoService(TrainingCommentRepository commentRepository,
                                 TrainingAccessService access,
                                 UserRepository userRepository,
                                 FileStorageService storage,
                                 MessageService msg,
-                                EntityManager entityManager) {
+                                EntityManager entityManager,
+                                PlatformTransactionManager transactionManager) {
         this.commentRepository = commentRepository;
         this.access = access;
         this.userRepository = userRepository;
         this.storage = storage;
         this.msg = msg;
         this.entityManager = entityManager;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -105,32 +111,61 @@ public class TrainingPhotoService {
      * Kept separate from {@code PersonalTrainingService.addComment} rather than folded into it: that
      * endpoint takes JSON and is what every plain reply uses, and putting a plain text comment
      * through multipart to serve the rarer case would be the wrong way round.
+     * <p>
+     * Not transactional as a whole: decoding waits for a permit, and a transaction would hold one of the
+     * few database connections for all that time. So the rules are checked, the file is stored with no
+     * connection held, and the rules are checked again on the locked athlete before the row is written.
      */
-    @Transactional
     public TrainingCommentResponse addPhotoComment(UUID trainingId, @Nullable String body, MultipartFile file,
                                                    UUID viewerId, boolean viewerIsAdmin) {
-        PersonalTraining training = access.requireTraining(trainingId, viewerId, viewerIsAdmin);
-
-        if (file.isEmpty()) {
-            throw new IllegalArgumentException(msg.get("personaltraining.comment.empty"));
+        String caption = Strings.trimToNull(body);
+        if (caption != null && caption.length() > TrainingComment.MAX_BODY_LENGTH) {
+            throw new IllegalArgumentException(
+                    msg.get("personaltraining.comment.too.long", TrainingComment.MAX_BODY_LENGTH));
         }
-        if (commentRepository.countPhotosForTraining(trainingId) >= MAX_PHOTOS_PER_TRAINING) {
+        UUID athleteId = Objects.requireNonNull(transaction.execute(status -> {
+            PersonalTraining training = access.requireTraining(trainingId, viewerId, viewerIsAdmin);
+            if (file.isEmpty()) {
+                throw new IllegalArgumentException(msg.get("personaltraining.comment.empty"));
+            }
+            requireRoomForPhoto(training);
+            return training.getAthlete().getId();
+        }));
+
+        // Stored under the training-photo policy: JPEG only, re-encoded by us. See StorePolicy.
+        FileStorageService.StoredImage stored = storage.storeImage(FOLDER, file, StorePolicy.TRAINING_PHOTO);
+        try {
+            return Objects.requireNonNull(transaction.execute(status -> {
+                // The lock makes uploads for one athlete take turns, so the limits cannot be passed together.
+                userRepository.findByIdForUpdate(athleteId);
+                PersonalTraining training = access.requireTraining(trainingId, viewerId, viewerIsAdmin);
+                requireRoomForPhoto(training);
+                User author = userRepository.findById(viewerId)
+                        .orElseThrow(() -> new IllegalStateException(msg.get("error.user.not.found")));
+
+                TrainingComment comment = new TrainingComment(training, author, viewerIsAdmin, caption);
+                comment.attachPhoto(stored.filename(), stored.width(), stored.height(), Instant.now().plus(RETENTION));
+                return TrainingCommentMapper.toResponse(commentRepository.save(comment), viewerId, viewerIsAdmin);
+            }));
+        } catch (RuntimeException e) {
+            // No row points at the file, so no limit would ever count it.
+            storage.delete(FOLDER, stored.filename());
+            throw e;
+        }
+    }
+
+    private void requireRoomForPhoto(PersonalTraining training) {
+        if (commentRepository.countPhotosForTraining(training.getId()) >= MAX_PHOTOS_PER_TRAINING) {
             throw new IllegalStateException(msg.get("personaltraining.photo.limit"));
         }
         if (photosToday(training) >= MAX_PHOTOS_PER_ATHLETE_PER_DAY) {
             throw new IllegalStateException(
                     msg.get("personaltraining.photo.daily.limit", MAX_PHOTOS_PER_ATHLETE_PER_DAY));
         }
-
-        User author = userRepository.findById(viewerId)
-                .orElseThrow(() -> new IllegalStateException(msg.get("error.user.not.found")));
-
-        // Stored under the training-photo policy: JPEG only, re-encoded by us. See StorePolicy.
-        FileStorageService.StoredImage stored = storage.storeImage(FOLDER, file, StorePolicy.TRAINING_PHOTO);
-
-        TrainingComment comment = new TrainingComment(training, author, viewerIsAdmin, Strings.trimToNull(body));
-        comment.attachPhoto(stored.filename(), stored.width(), stored.height(), Instant.now().plus(RETENTION));
-        return TrainingCommentMapper.toResponse(commentRepository.save(comment), viewerId, viewerIsAdmin);
+        if (commentRepository.countByTrainingId(training.getId()) >= PersonalTrainingService.MAX_COMMENTS_PER_TRAINING) {
+            throw new IllegalStateException(
+                    msg.get("personaltraining.comment.limit", PersonalTrainingService.MAX_COMMENTS_PER_TRAINING));
+        }
     }
 
     /**
