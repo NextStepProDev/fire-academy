@@ -1,14 +1,34 @@
 package pl.fireacademy.domain.training;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface TrainingEnrollmentRepository extends JpaRepository<TrainingEnrollment, UUID> {
+
+    /**
+     * The subscription, held until the transaction ends. Its row is the ONE lock of its whole ledger: marking a
+     * month paid, settling a refund, cancelling and removing all take it before they read anything, so each of
+     * them decides on what the previous one left behind.
+     * <p>
+     * Call it before the entity is loaded in that transaction: one already in the persistence context keeps the
+     * values it was read with.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT te FROM TrainingEnrollment te WHERE te.id = :id")
+    Optional<TrainingEnrollment> findByIdForUpdate(@Param("id") UUID id);
+
+    /** The same lock for every subscription of one person, always in the same order so two callers cannot deadlock. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT te FROM TrainingEnrollment te WHERE te.user.id = :userId ORDER BY te.id")
+    List<TrainingEnrollment> findAllByUserForUpdate(@Param("userId") UUID userId);
 
     /** Number of subscriptions covering a given month for a single slot. */
     @Query("""

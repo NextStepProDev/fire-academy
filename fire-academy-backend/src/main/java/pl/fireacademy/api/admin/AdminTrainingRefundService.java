@@ -66,7 +66,7 @@ public class AdminTrainingRefundService {
     @Transactional
     public void settle(UUID id, String settlementType) {
         requireValidType(settlementType);
-        var refund = find(id);
+        var refund = findLocked(id);
         // Resolving something already resolved is never a correction, it is a second answer to a
         // question that was already answered — and the two answers spend different money. A refund
         // settled REFUNDED (cash handed over) re-settled as CREDITED would put that same amount back
@@ -85,6 +85,8 @@ public class AdminTrainingRefundService {
     @Transactional
     public void settleAllForUser(UUID userId, String settlementType) {
         requireValidType(settlementType);
+        // Before the refunds are read, or a settlement landing in between would be overwritten by this one.
+        enrollmentRepository.findAllByUserForUpdate(userId);
         var now = Instant.now();
         for (var refund : refundRepository.findPendingByUser(userId)) {
             refund.setSettledAt(now);
@@ -102,7 +104,7 @@ public class AdminTrainingRefundService {
 
     @Transactional
     public void unsettle(UUID id) {
-        var refund = find(id);
+        var refund = findLocked(id);
         // A CREDITED surplus that already discounted a paid month cannot be pulled back — the discount is gone.
         // Available credit < this refund means part of it is already consumed; ask the admin to unpay first.
         if (TrainingRefund.SETTLEMENT_CREDITED.equals(refund.getSettlementType())
@@ -113,7 +115,12 @@ public class AdminTrainingRefundService {
         refund.setSettlementType(null);
     }
 
-    private TrainingRefund find(UUID id) {
+    /**
+     * The refund, read only once its subscription is locked. Two tabs settling the same refund, one in cash and
+     * one as credit, would otherwise both find it open and the club would pay twice.
+     */
+    private TrainingRefund findLocked(UUID id) {
+        refundRepository.findEnrollmentIdOf(id).ifPresent(enrollmentRepository::findByIdForUpdate);
         return refundRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(msg.get("trainingrefund.not.found")));
     }

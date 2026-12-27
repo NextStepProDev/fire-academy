@@ -56,6 +56,7 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 - Zasób ładowany z cudzego serwera (osadzenie, miniatura, widget) **widzi adres IP odwiedzającego** — dopisz go też do sekcji 7 polityki prywatności i podbij `LAST_UPDATED`. Do 18.11.2026 polityka milczała o Cloudflare i miniaturach YouTube.
 
 **Kalendarz 1:1 i rozliczenia → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md)**
+- **Zwrot znika z rejestru tylko wtedy, gdy organizator go rozliczy albo zajęcia naprawdę wracają do tej osoby.** Zapis z jakimkolwiek zwrotem nie jest kasowany na twardo; sufit zwrotu to `getCollectedValue()` (gotówka **plus** zużyta nadpłata), nigdy samo `amount`. Każda zmiana płatności, zwrotu lub zapisu zaczyna od blokady wiersza subskrypcji (`findByIdForUpdate`), **przed** pierwszym odczytem. Pilnuje `TrainingRefundLedgerIntegrationTest`.
 - Nakładka zajęć cyklicznych **nigdy** nie jest materializowana do `personal_trainings`.
 - Ekrany listowe pobierają dni zamknięte **raz na stronę**, nie raz na wiersz — cztery osobne budżety w `TrainingBillingQueryCountIntegrationTest`.
 - Zadanie i trening to **dwa wiersze** (`kind`), nigdy jedno pole na wspólnym wierszu.
@@ -125,9 +126,9 @@ CLAUDE.md · API.md · MIGRATIONS.md · DECISIONS-SECURITY.md · DECISIONS-TRAIN
 
 ## Baza danych — Flyway
 
-**Obecny stan: V43 (wszystko na `main`). Kolejna migracja: V44.**
+**Obecny stan: V44 (wszystko na `main`). Kolejna migracja: V45.**
 
-Pełna historia V1–V43 z opisem każdej zmiany → [`MIGRATIONS.md`](MIGRATIONS.md).
+Pełna historia V1–V44 z opisem każdej zmiany → [`MIGRATIONS.md`](MIGRATIONS.md).
 Uzasadnienia decyzji treningowych (V24–V39) → [`DECISIONS-TRAINING.md`](DECISIONS-TRAINING.md).
 
 ---

@@ -184,7 +184,7 @@ class UserEnrollmentServiceTest {
     void shouldCancelOwnEnrollmentAndNotifyAdmin() {
         Enrollment enrollment = Enrollment.forUser(activeEvent, user, null, false);
         UUID enrollmentId = UUID.randomUUID();
-        when(enrollmentRepository.findByIdAndUserId(enrollmentId, userId)).thenReturn(Optional.of(enrollment));
+        when(enrollmentRepository.findOwnForUpdate(enrollmentId, userId)).thenReturn(Optional.of(enrollment));
 
         service.cancelMyEnrollment(userId, enrollmentId);
 
@@ -200,7 +200,7 @@ class UserEnrollmentServiceTest {
         Enrollment enrollment = Enrollment.forUser(activeEvent, user, null, false);
         user.setLastName("Kowalska");
         UUID enrollmentId = UUID.randomUUID();
-        when(enrollmentRepository.findByIdAndUserId(enrollmentId, userId)).thenReturn(Optional.of(enrollment));
+        when(enrollmentRepository.findOwnForUpdate(enrollmentId, userId)).thenReturn(Optional.of(enrollment));
 
         service.cancelMyEnrollment(userId, enrollmentId);
 
@@ -211,7 +211,7 @@ class UserEnrollmentServiceTest {
     @Test
     void shouldThrowWhenCancellingEnrollmentNotOwned() {
         UUID enrollmentId = UUID.randomUUID();
-        when(enrollmentRepository.findByIdAndUserId(enrollmentId, userId)).thenReturn(Optional.empty());
+        when(enrollmentRepository.findOwnForUpdate(enrollmentId, userId)).thenReturn(Optional.empty());
         when(msg.get("enrollment.not.found")).thenReturn("Nie znaleziono");
 
         assertThrows(NotFoundException.class, () -> service.cancelMyEnrollment(userId, enrollmentId));
@@ -226,7 +226,7 @@ class UserEnrollmentServiceTest {
         soon.setActive(true);
         Enrollment enrollment = Enrollment.forUser(soon, user, null, false);
         UUID enrollmentId = UUID.randomUUID();
-        when(enrollmentRepository.findByIdAndUserId(enrollmentId, userId)).thenReturn(Optional.of(enrollment));
+        when(enrollmentRepository.findOwnForUpdate(enrollmentId, userId)).thenReturn(Optional.of(enrollment));
         when(msg.get("enrollment.cancel.too.late")).thenReturn("Za późno");
 
         assertThrows(IllegalStateException.class, () -> service.cancelMyEnrollment(userId, enrollmentId));

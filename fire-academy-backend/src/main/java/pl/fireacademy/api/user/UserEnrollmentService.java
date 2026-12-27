@@ -123,7 +123,7 @@ public class UserEnrollmentService {
     })
     @Transactional
     public void cancelMyEnrollment(UUID userId, UUID enrollmentId) {
-        Enrollment enrollment = enrollmentRepository.findByIdAndUserId(enrollmentId, userId)
+        Enrollment enrollment = enrollmentRepository.findOwnForUpdate(enrollmentId, userId)
                 .orElseThrow(() -> new NotFoundException(msg.get("enrollment.not.found")));
 
         Event event = enrollment.getEvent();

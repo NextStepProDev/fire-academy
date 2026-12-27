@@ -46,6 +46,12 @@ public interface TrainingPaymentRepository extends JpaRepository<TrainingPayment
     Optional<BigDecimal> findPaidAmount(@Param("enrollmentId") UUID enrollmentId,
                                         @Param("month") String month);
 
+    /** As above, plus the surplus the month absorbed: everything the subscriber gave for it. */
+    @Query("SELECT p.amount + p.creditApplied FROM TrainingPayment p"
+            + " WHERE p.enrollment.id = :enrollmentId AND p.yearMonth = :month")
+    Optional<BigDecimal> findCollectedValue(@Param("enrollmentId") UUID enrollmentId,
+                                            @Param("month") String month);
+
     /** Total surplus already consumed by this subscription's paid months. */
     @Query("SELECT COALESCE(SUM(p.creditApplied), 0) FROM TrainingPayment p WHERE p.enrollment.id = :enrollmentId")
     BigDecimal sumCreditAppliedForEnrollment(@Param("enrollmentId") UUID enrollmentId);
