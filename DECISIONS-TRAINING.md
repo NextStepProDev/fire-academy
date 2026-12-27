@@ -334,7 +334,7 @@ w którą nikt nie patrzy.
 Przy okazji domknięta dziura, która istniała już wcześniej na avatarach: `ImageIO.read` wołane
 bez sprawdzenia wymiarów alokuje ~4 bajty na piksel, więc 1,5 MB JPEG opisujący 10000×10000
 zjada ~400 MB w kontenerze z `mem_limit: 384m`. Wymiary czyta się teraz **z nagłówka**
-(`ImageIO.getImageReaders`), przed dotknięciem pikseli, i odrzuca powyżej 40 MPx.
+(`ImageIO.getImageReaders`), przed dotknięciem pikseli, i odrzuca za duże (aktualne liczby i rachunek → [`API.md`](API.md)).
 
 ### Dlaczego `private, no-store`, a nie publiczny cache
 

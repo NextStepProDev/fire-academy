@@ -225,4 +225,32 @@ class JwtServiceTest {
         idField.setAccessible(true);
         idField.set(user, id);
     }
+
+    /**
+     * CVE-2026-142242: jjwt inflates an encrypted token without a limit, so a few kilobytes can fill the memory.
+     * This application only signs tokens. The parser is given no decryption key, and an encrypted token has to be
+     * refused before it is decrypted or inflated — even one encrypted with our own secret.
+     */
+    @Test
+    void shouldRefuseAnEncryptedTokenBeforeInflatingIt() {
+        byte[] secret = "test-secret-key-that-is-at-least-32-characters-long-for-hmac"
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var key = new javax.crypto.spec.SecretKeySpec(java.util.Arrays.copyOf(secret, 32), "AES");
+        String bomb = io.jsonwebtoken.Jwts.builder()
+            .issuer("fire-academy-test")
+            .subject(testUser.getId().toString())
+            .claim("type", "access")
+            .claim("padding", "a".repeat(50_000_000))
+            .compressWith(io.jsonwebtoken.Jwts.ZIP.DEF)
+            .encryptWith(key, io.jsonwebtoken.Jwts.KEY.DIRECT, io.jsonwebtoken.Jwts.ENC.A256GCM)
+            .compact();
+        assertTrue(bomb.length() < 200_000, "the token itself is small: " + bomb.length());
+
+        var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long before = threads.getCurrentThreadAllocatedBytes();
+        assertNull(jwtService.readClaims(bomb));
+        long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+
+        assertTrue(allocated < 10_000_000, "refusing it allocated " + allocated + " bytes");
+    }
 }

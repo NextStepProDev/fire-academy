@@ -32,7 +32,7 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 **Upload, pliki, obrazy → [`API.md`](API.md)**
 - Nowy folder pod `uploads/` jest **domyślnie prywatny** — publiczny dopiero po wpisie na białą listę `PUBLIC_FOLDERS` w `FileController`. `trainingphotos/` (dane zdrowotne) celowo tam nie wchodzi.
 - Nowy format obrazu to **trzy miejsca**: `StorePolicy`, sygnatura w `ImageFormat.sniff`, wzorzec w `StoragePaths.FILENAME`. Pominięcie trzeciego → plik da się zapisać, ale nie odczytać ani skasować.
-- Sufit 24 mln pikseli i `CONCURRENT_DECODES = 1` są **policzone** pod `mem_limit: 384m`. Zmieniasz jedno — przelicz drugie.
+- Sufity 24 mln pikseli, **72 MB po zdekodowaniu** i `CONCURRENT_DECODES = 1` są **policzone** pod `mem_limit: 384m`. Zmieniasz jedno — przelicz resztę. Same piksele nie wystarczą: PNG 16-bitowy zajmuje 8 bajtów na piksel (plik 187 KB wyłączał backend, 27.12.2026).
 - `delete()` w transakcji kasuje plik **dopiero po commicie** — do końca transakcji `exists()` zwraca `true`, a rollback plik zostawia. Test, który sprawdza „plik zniknął" wewnątrz cofanej transakcji, kłamie.
 
 **Rate limiting i sesje → [`DECISIONS-SECURITY.md`](DECISIONS-SECURITY.md)**
