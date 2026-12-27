@@ -22,6 +22,7 @@ import static org.mockito.Mockito.*;
 class EnrollmentErasureServiceTest {
 
     @Mock private EnrollmentRepository enrollmentRepository;
+    @Mock private pl.fireacademy.domain.user.UserRepository userRepository;
     @InjectMocks private EnrollmentErasureService service;
 
     @Test

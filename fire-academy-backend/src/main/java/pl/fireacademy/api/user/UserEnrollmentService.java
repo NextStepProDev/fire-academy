@@ -60,7 +60,8 @@ public class UserEnrollmentService {
     })
     @Transactional
     public void enroll(UUID userId, EnrollRequest request) {
-        User user = userRepository.findById(userId)
+        // Locked against the account being deleted meanwhile, see EnrollmentErasureService.eraseForUser.
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
 
         // GDPR: without an accepted privacy policy the account cannot use the application

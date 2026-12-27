@@ -105,6 +105,19 @@ describe('AuthProvider session bootstrap', () => {
     expect(hasTokens(), 'a refused token really is the end of the session').toBe(false)
   })
 
+  /** On a shared computer the next person must not find what the refused session had already loaded. */
+  it('shouldForgetTheLoadedDataWhenTheServerRefusesTheSession', async () => {
+    let refuse: (error: unknown) => void = () => {}
+    getCurrentUser.mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+    const queryClient = renderProvider()
+    queryClient.setQueryData(['user', 'weight'], [82])
+
+    refuse(new ApiError('Brak dostępu', 401, null))
+
+    await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument())
+    expect(queryClient.getQueryData(['user', 'weight'])).toBeUndefined()
+  })
+
   it('shouldLoadTheUserWhenTheProfileCallSucceeds', async () => {
     getCurrentUser.mockResolvedValue({ email: 'trener@fireworkout.pl', preferredLanguage: 'pl' })
 
