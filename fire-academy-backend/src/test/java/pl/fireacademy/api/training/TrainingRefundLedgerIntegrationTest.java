@@ -322,6 +322,21 @@ class TrainingRefundLedgerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldKeepTheRefundOfASessionCancelledOnItsOwnWhenADeactivationIsPostponed() throws Exception {
+        pay(subscribe(), fullMonth(), 0);
+        var mondays = mondays(NEXT);
+        cancelSession(mondays.get(1));
+        deactivate(mondays.getFirst(), status().isOk());
+        assertEquals(mondays, refundDates());
+
+        deactivate(mondays.get(3), status().isOk());
+
+        var stillOff = new java.util.ArrayList<>(List.of(mondays.get(1)));
+        stillOff.addAll(mondays.subList(3, mondays.size()));
+        assertEquals(stillOff, refundDates());
+    }
+
+    @Test
     void shouldRefusePostponingOnlyWhenCashWasPaidForASessionThatComesBack() throws Exception {
         pay(subscribe(), fullMonth(), 0);
         var mondays = mondays(NEXT);
@@ -390,6 +405,7 @@ class TrainingRefundLedgerIntegrationTest extends BaseIntegrationTest {
         var te = subscribeFromThisMonth();
         var missed = LocalDate.now().with(java.time.temporal.TemporalAdjusters.previous(java.time.DayOfWeek.MONDAY));
         refundRepository.save(new TrainingRefund(te, missed, PRICE, TrainingRefund.TYPE_SESSION, null));
+        refundRepository.save(new TrainingRefund(te, LocalDate.now(), PRICE, TrainingRefund.TYPE_SESSION, null));
         refundRepository.save(new TrainingRefund(te, mondays(NEXT).getFirst(), PRICE, TrainingRefund.TYPE_SESSION, null));
         transaction.executeWithoutResult(s ->
                 slotRepository.findById(slot.getId()).orElseThrow().setDeactivatedFrom(missed));
