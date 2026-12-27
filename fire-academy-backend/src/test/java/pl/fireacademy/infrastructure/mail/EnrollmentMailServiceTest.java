@@ -195,7 +195,7 @@ class EnrollmentMailServiceTest {
         assertEquals("mailCampaignExecutor", async.value(),
             "A bulk send belongs on the single-thread campaign executor. mailExecutor carries "
                 + "verification and password-reset mail; a camp-sized send queues in front of it and, "
-                + "past ~104 recipients, its AbortPolicy throws into the caller mid-send.");
+                + "past ~104 recipients, it drops the rest.");
     }
 
     /** One task for the whole list, not one per recipient — the shape the fix exists to keep. */

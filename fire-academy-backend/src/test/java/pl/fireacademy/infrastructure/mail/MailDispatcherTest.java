@@ -32,7 +32,7 @@ class MailDispatcherTest {
         appConfig.getMail().setFrom("noreply@test.com");
         // Zero backoff — test without real waiting.
         dispatcher = new MailDispatcher(mailSender, appConfig, 3, new long[]{0, 0});
-        when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage((Session) null));
+        lenient().when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage((Session) null));
     }
 
     @Test
@@ -59,6 +59,20 @@ class MailDispatcherTest {
         assertDoesNotThrow(() -> dispatcher.sendHtml("to@test.com", "Temat", "<p>Treść</p>"));
 
         verify(mailSender, times(3)).send(any(MimeMessage.class));
+    }
+
+    /** A server refusing a recipient repeats the address, and Spring puts that answer into the message. */
+    @Test
+    void shouldDescribeAFailureWithoutAnybodysAddress() {
+        var refused = new MailSendException("Failed messages: 550 5.1.1 <jan.kowalski@gmail.com>: Recipient\n rejected",
+                new jakarta.mail.SendFailedException("Invalid Addresses: jan.kowalski@gmail.com"));
+
+        String text = MailDispatcher.describe(refused);
+
+        org.junit.jupiter.api.Assertions.assertFalse(text.contains("kowalski"), text);
+        org.junit.jupiter.api.Assertions.assertTrue(text.contains("550 5.1.1 <j***@gmail.com>"), text);
+        org.junit.jupiter.api.Assertions.assertTrue(text.contains("SendFailedException"), text);
+        org.junit.jupiter.api.Assertions.assertFalse(text.contains("\n"), text);
     }
 
     // --- One-click unsubscribe headers (RFC 8058) ---

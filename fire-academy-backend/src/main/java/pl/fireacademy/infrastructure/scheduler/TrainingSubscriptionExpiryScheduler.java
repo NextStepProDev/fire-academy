@@ -10,6 +10,7 @@ import pl.fireacademy.domain.training.TrainingSlot;
 import pl.fireacademy.infrastructure.mail.TrainingMailService;
 
 import java.time.YearMonth;
+import java.util.ArrayList;
 
 /**
  * Daily notifies users whose fixed-term training subscription has just expired
@@ -35,6 +36,7 @@ public class TrainingSubscriptionExpiryScheduler {
     public void notifyExpiredSubscriptions() {
         String month = YearMonth.now().toString();
         var expired = enrollmentRepository.findExpiredNotNotified(month);
+        var mails = new ArrayList<TrainingMailService.ExpiredSubscription>();
         for (var te : expired) {
             TrainingSlot slot = te.getSlot();
             var instr = slot.getInstructor();
@@ -43,10 +45,13 @@ public class TrainingSubscriptionExpiryScheduler {
                     instr != null ? instr.getFirstName() + " " + instr.getLastName() : null,
                     slot.getDayOfWeek(), slot.getStartTime(), slot.getEndTime(), slot.getPrice());
             var u = te.getUser();
-            trainingMail.sendSubscriptionExpired(u.getEmail(), u.getFirstName(), info);
+            mails.add(new TrainingMailService.ExpiredSubscription(u.getEmail(), u.getFirstName(), info));
             te.setExpiryNotified(true);
         }
         if (!expired.isEmpty()) {
+            // One task for the whole batch: a task per person used to overflow the pool on a busy first of the
+            // month, which rolled back every flag above and mailed the same people again the next night.
+            trainingMail.sendSubscriptionExpirations(mails);
             log.info("Training subscriptions: sent {} expiry notifications for month < {}", expired.size(), month);
         }
     }

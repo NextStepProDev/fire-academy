@@ -80,7 +80,7 @@ public class TrainingMailService {
                 msg.get("email.training.enroll.payment"),
                 trainingsButton()
         );
-        mail.send(email, msg.get("email.training.enroll.subject", slot.trainingName()), branded(content, false));
+        mail.sendNotice(email, msg.get("email.training.enroll.subject", slot.trainingName()), branded(content, false));
     }
 
     // ── G: organizer added the user (user) ─────────────────────────────────
@@ -131,7 +131,7 @@ public class TrainingMailService {
         String subjectKey = enrolled ? "email.training.admin.enrolled.subject" : "email.training.admin.cancelled.subject";
         String subject = msg.get(subjectKey, slot.trainingName());
         for (String adminEmail : adminEmailConfig.getAdminEmails()) {
-            mail.send(adminEmail, subject, branded(content, true));
+            mail.sendNotice(adminEmail, subject, branded(content, true));
         }
     }
 
@@ -211,12 +211,68 @@ public class TrainingMailService {
                 untilLine,
                 msg.get("email.training.cancel.comeback")
         );
-        mail.send(email, msg.get("email.training.cancel.subject", slot.trainingName()), branded(content, false));
+        mail.sendNotice(email, msg.get("email.training.cancel.subject", slot.trainingName()), branded(content, false));
+    }
+
+    // ── To everyone a change concerns ───────────────────────────────────────
+    //
+    // One background task for the whole group, on mailCampaignExecutor, never one task per person: see
+    // EnrollmentMailService.sendBulkEventCampaign. The per-person methods below are deliberately not public, so
+    // that nobody can fan out through them again. Callers flatten the entities to these plain values inside
+    // their transaction.
+
+    /** Somebody told about a change that is the same for the whole group. */
+    public record Recipient(String email, String firstName) {}
+
+    /** Somebody whose single session was cancelled; the refund only when they had paid for it. */
+    public record SessionCancellation(String email, String firstName, @Nullable BigDecimal refund) {}
+
+    /** Somebody whose whole day of sessions was cancelled, with the refund for the paid ones. */
+    public record DayCancellation(String email, String firstName, List<SessionLine> sessions,
+                                  @Nullable BigDecimal totalRefund) {}
+
+    /** Somebody whose fixed-term subscription has just ended. */
+    public record ExpiredSubscription(String email, String firstName, SlotInfo slot) {}
+
+    @Async("mailCampaignExecutor")
+    public void sendSlotModifications(List<Recipient> recipients, SlotInfo slot, List<FieldChange> changes) {
+        recipients.forEach(r -> sendSlotModification(r.email(), r.firstName(), slot, changes));
+    }
+
+    @Async("mailCampaignExecutor")
+    public void sendSlotDeletions(List<Recipient> recipients, SlotInfo slot) {
+        recipients.forEach(r -> sendSlotDeletion(r.email(), r.firstName(), slot));
+    }
+
+    @Async("mailCampaignExecutor")
+    public void sendSlotDeactivations(List<Recipient> recipients, SlotInfo slot, LocalDate from) {
+        recipients.forEach(r -> sendSlotDeactivation(r.email(), r.firstName(), slot, from));
+    }
+
+    @Async("mailCampaignExecutor")
+    public void sendSessionCancellations(List<SessionCancellation> recipients, SlotInfo slot, LocalDate date) {
+        recipients.forEach(r -> sendSessionCancelled(r.email(), r.firstName(), slot, date, r.refund()));
+    }
+
+    @Async("mailCampaignExecutor")
+    public void sendDayOffCancellations(List<DayCancellation> recipients, LocalDate date, @Nullable String label) {
+        recipients.forEach(r ->
+                sendDayOffCancellation(r.email(), r.firstName(), date, label, r.sessions(), r.totalRefund()));
+    }
+
+    @Async("mailCampaignExecutor")
+    public void sendInstructorDayCancellations(List<DayCancellation> recipients, String instructorName, LocalDate date) {
+        recipients.forEach(r -> sendInstructorDayCancellation(r.email(), r.firstName(), instructorName, date,
+                r.sessions(), r.totalRefund()));
+    }
+
+    @Async("mailCampaignExecutor")
+    public void sendSubscriptionExpirations(List<ExpiredSubscription> recipients) {
+        recipients.forEach(r -> sendSubscriptionExpired(r.email(), r.firstName(), r.slot()));
     }
 
     // ── D: slot change (user) ───────────────────────────────────────────
-    @Async("mailExecutor")
-    public void sendSlotModification(String email, String firstName, SlotInfo slot, List<FieldChange> changes) {
+    void sendSlotModification(String email, String firstName, SlotInfo slot, List<FieldChange> changes) {
         String content = """
                 <h1 style="color: #f97316; font-size: 20px;">%s</h1>
                 <p style="font-size: 16px; line-height: 1.6;">%s</p>
@@ -238,8 +294,7 @@ public class TrainingMailService {
     }
 
     // ── E: slot deletion (user) ───────────────────────────────────────────
-    @Async("mailExecutor")
-    public void sendSlotDeletion(String email, String firstName, SlotInfo slot) {
+    void sendSlotDeletion(String email, String firstName, SlotInfo slot) {
         String content = """
                 <h1 style="color: #f97316; font-size: 20px;">%s</h1>
                 <p style="font-size: 16px; line-height: 1.6;">%s</p>
@@ -255,8 +310,7 @@ public class TrainingMailService {
     }
 
     // ── F: cancelled individual session (user) ───────────────────────────────
-    @Async("mailExecutor")
-    public void sendSessionCancelled(String email, String firstName, SlotInfo slot, LocalDate date,
+    void sendSessionCancelled(String email, String firstName, SlotInfo slot, LocalDate date,
                                      @Nullable BigDecimal refund) {
         String timeLabel = slot.startTime().format(TIME_FMT)
                 + (slot.endTime() != null ? "–" + slot.endTime().format(TIME_FMT) : "");
@@ -293,8 +347,7 @@ public class TrainingMailService {
     }
 
     // ── Whole-club day off — ONE grouped email per person, listing their cancelled sessions that day ──
-    @Async("mailExecutor")
-    public void sendDayOffCancellation(String email, String firstName, LocalDate date, @Nullable String label,
+    void sendDayOffCancellation(String email, String firstName, LocalDate date, @Nullable String label,
                                        List<SessionLine> sessions, @Nullable BigDecimal totalRefund) {
         String dayOff = label != null && !label.isBlank()
                 ? date.format(DATE_FMT) + " (" + esc(label) + ")" : date.format(DATE_FMT);
@@ -317,8 +370,7 @@ public class TrainingMailService {
     }
 
     // ── Instructor cancels all their sessions on a date — ONE grouped email per person ──
-    @Async("mailExecutor")
-    public void sendInstructorDayCancellation(String email, String firstName, String instructorName, LocalDate date,
+    void sendInstructorDayCancellation(String email, String firstName, String instructorName, LocalDate date,
                                               List<SessionLine> sessions, @Nullable BigDecimal totalRefund) {
         String content = """
                 <h1 style="color: #f97316; font-size: 20px;">%s</h1>
@@ -400,8 +452,7 @@ public class TrainingMailService {
     }
 
     // ── J: slot deactivated from a specific date (user) ─────────────────────
-    @Async("mailExecutor")
-    public void sendSlotDeactivation(String email, String firstName, SlotInfo slot, LocalDate from) {
+    void sendSlotDeactivation(String email, String firstName, SlotInfo slot, LocalDate from) {
         String content = """
                 <h1 style="color: #f97316; font-size: 20px;">%s</h1>
                 <p style="font-size: 16px; line-height: 1.6;">%s</p>
@@ -417,8 +468,7 @@ public class TrainingMailService {
     }
 
     // ── K: fixed-term subscription has ended (user) ──────────────────────
-    @Async("mailExecutor")
-    public void sendSubscriptionExpired(String email, String firstName, SlotInfo slot) {
+    void sendSubscriptionExpired(String email, String firstName, SlotInfo slot) {
         String content = """
                 <h1 style="color: #f97316; font-size: 20px;">%s</h1>
                 <p style="font-size: 16px; line-height: 1.6;">%s</p>

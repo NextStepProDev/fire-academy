@@ -1,6 +1,10 @@
 package pl.fireacademy.infrastructure.mail;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 import pl.fireacademy.api.admin.EventDtos.FieldChange;
@@ -8,7 +12,9 @@ import pl.fireacademy.config.AppConfig;
 import pl.fireacademy.domain.event.EventCategory;
 import pl.fireacademy.infrastructure.i18n.MessageService;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Shared branding and email sending (anthracite + orange), and the only copy of the outer HTML.
@@ -24,6 +30,19 @@ import java.util.List;
  */
 @Component
 public class BrandedMailSender {
+
+    private static final Logger log = LoggerFactory.getLogger(BrandedMailSender.class);
+
+    /**
+     * How many notices a day may go out in all, see {@link #sendNotice}. The relay takes about 500 messages a day.
+     * With {@code AuthService.UNVERIFIED_MAIL_PER_DAY} (150) this leaves about 150 that no stranger can use up
+     * by booking or registering: password resets and what the organizer sends.
+     */
+    static final int NOTICES_PER_DAY = 200;
+
+    private final Cache<String, AtomicInteger> notices = Caffeine.newBuilder()
+        .expireAfterWrite(Duration.ofDays(1))
+        .build();
 
     private final MailDispatcher mailDispatcher;
     private final AppConfig appConfig;
@@ -125,6 +144,26 @@ public class BrandedMailSender {
 
     public void send(String to, String subject, String htmlBody) {
         mailDispatcher.sendHtml(to, subject, htmlBody);
+    }
+
+    /**
+     * A notice: mail any signed-in person can cause as often as they like by booking, cancelling, registering or
+     * deleting an account, and which nobody needs in order to get on with something. All of them share one daily
+     * allowance, because a limit per account does not hold: a new account starts a new one. Once it is spent the
+     * notice is skipped, never the action behind it: the booking stands and the panel shows it.
+     * <p>
+     * Not for a link somebody is waiting for (verification, password reset), money owed, or anything the
+     * organizer triggers.
+     */
+    public void sendNotice(String to, String subject, String htmlBody) {
+        int used = notices.get("all", k -> new AtomicInteger(0)).incrementAndGet();
+        if (used > NOTICES_PER_DAY) {
+            if (used == NOTICES_PER_DAY + 1) {
+                log.error("MAIL_NOTICES_EXHAUSTED: {} notices in a day, skipping the rest until it is over", NOTICES_PER_DAY);
+            }
+            return;
+        }
+        send(to, subject, htmlBody);
     }
 
     /**

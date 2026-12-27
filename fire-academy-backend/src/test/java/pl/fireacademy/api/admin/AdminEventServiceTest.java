@@ -180,8 +180,9 @@ class AdminEventServiceTest {
 
         service.update(eventId, request);
 
-        verify(enrollmentMailService).sendEventModificationNotification(
-            eq("user@test.com"), eq("Jan"), anyString(), anyString(), anyList(), any(), any());
+        verify(enrollmentMailService).sendEventModifications(
+            eq(List.of(new EnrollmentMailService.BulkEventRecipient("user@test.com", "Jan"))),
+            anyString(), anyString(), anyList(), any(), any());
         verify(enrollmentMailService).sendEventModificationAdminNotification(
             anyString(), anyString(), anyList(), any(), any());
     }
@@ -213,7 +214,7 @@ class AdminEventServiceTest {
 
         service.update(eventId, request);
 
-        verify(enrollmentMailService, never()).sendEventModificationNotification(any(), any(), any(), any(), anyList(), any(), any());
+        verify(enrollmentMailService, never()).sendEventModifications(anyList(), any(), any(), anyList(), any(), any());
     }
 
     @Test
@@ -235,7 +236,7 @@ class AdminEventServiceTest {
         service.delete(eventId, false);
 
         verify(eventRepository).delete(event);
-        verify(enrollmentMailService, never()).sendEnrollmentDeletionNotification(any(), any(), any(), any(), any(), any());
+        verify(enrollmentMailService, never()).sendEventCancellations(anyList(), any(), any(), any(), any());
     }
 
     @Test
@@ -260,8 +261,8 @@ class AdminEventServiceTest {
 
         service.delete(eventId, true);
 
-        verify(enrollmentMailService).sendEnrollmentDeletionNotification(
-                eq("user@test.com"), eq("Jan"), any(), any(),
+        verify(enrollmentMailService).sendEventCancellations(
+                eq(List.of(new EnrollmentMailService.BulkEventRecipient("user@test.com", "Jan"))), any(), any(),
                 eq(EventCategory.TRAINING), eq(eventId.toString()));
         verify(enrollmentRepository).deleteByEventId(eventId);
         verify(eventRepository).delete(event);
@@ -276,7 +277,7 @@ class AdminEventServiceTest {
 
         service.delete(eventId, true);
 
-        verify(enrollmentMailService, never()).sendEnrollmentDeletionNotification(any(), any(), any(), any(), any(), any());
+        verify(enrollmentMailService, never()).sendEventCancellations(anyList(), any(), any(), any(), any());
         verify(enrollmentRepository).deleteByEventId(eventId);
         verify(eventRepository).delete(event);
     }

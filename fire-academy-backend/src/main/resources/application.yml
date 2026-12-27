@@ -52,6 +52,11 @@ spring:
           auth: ${MAIL_AUTH:true}
           starttls:
             enable: ${MAIL_STARTTLS:true}
+          # Without these a server that accepts the connection and then goes quiet holds the sending
+          # thread for good: the client waits without a limit by default, so no retry ever starts.
+          connectiontimeout: 10000
+          timeout: 30000
+          writetimeout: 30000
 app:
   version: '@version@'
   storage:

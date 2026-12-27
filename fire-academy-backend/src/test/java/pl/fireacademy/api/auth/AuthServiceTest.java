@@ -596,6 +596,41 @@ class AuthServiceTest {
         assertEquals("Wysłano", resend.message());
     }
 
+    /** Three an hour alone is 72 a day, enough for a handful of known addresses to spend the whole relay. */
+    @Test
+    void shouldStopMailingAnAddressOnceItsDailyQuotaIsSpent() {
+        when(userRepository.findByEmailIgnoreCase("test@example.com")).thenReturn(Optional.of(existingUser));
+        when(authTokenRepository.hasRecentUnusedToken(any(), any(), any())).thenReturn(false);
+        when(jwtService.generateSecureToken()).thenReturn("reset-token");
+        when(jwtService.hashToken("reset-token")).thenReturn("reset-hash");
+        when(msg.get("auth.forgot.success")).thenReturn("Wysłano reset");
+        var hourly = (com.github.benmanes.caffeine.cache.Cache<?, ?>)
+                org.springframework.test.util.ReflectionTestUtils.getField(authService, "mailQuota");
+
+        for (int hour = 0; hour < 5; hour++) {
+            for (int i = 0; i < 3; i++) {
+                authService.forgotPassword(new ForgotPasswordRequest("test@example.com"));
+            }
+            hourly.invalidateAll();   // the hour is over
+        }
+
+        verify(authMailService, times(AuthService.MAIL_QUOTA_PER_ADDRESS_DAILY)).sendPasswordResetEmail(any(), anyString());
+    }
+
+    /** The nightly reminders go to unconfirmed addresses as well, so they share that allowance. */
+    @Test
+    void shouldCountRemindersAgainstTheUnverifiedMailAllowance() {
+        when(jwtService.generateSecureToken()).thenReturn("token");
+        when(jwtService.hashToken("token")).thenReturn("hash");
+        when(userRepository.findUnverifiedWithoutActivity(any(), any()))
+                .thenReturn(java.util.Collections.nCopies(AuthService.UNVERIFIED_MAIL_PER_DAY + 10, existingUser));
+
+        assertEquals(AuthService.UNVERIFIED_MAIL_PER_DAY, authService.sendVerificationReminders(Instant.now(), 7));
+        assertEquals(0, authService.sendVerificationReminders(Instant.now(), 7));
+
+        verify(authMailService, times(1)).sendVerificationReminders(any());
+    }
+
     @Test
     void shouldKeepTheQuotaPerAddress() throws Exception {
         User other = new User("other@example.com", "Anna", "Nowak", null);

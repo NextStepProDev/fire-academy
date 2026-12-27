@@ -46,7 +46,9 @@ Jeśli zmiana dotyka któregoś punktu — otwórz wskazany plik **przed** pisan
 - Google OAuth jest na prodzie **wyłączone** flagą `GOOGLE_LOGIN_ENABLED`. Kolejność włączania: klucze → profil `oauth2` → flaga. Dopóki flaga stoi na `false`, markery „w przygotowaniu" w polityce prywatności **muszą** zostać.
 
 **Maile → [`API.md`](API.md)**
-- Wysyłka do wielu odbiorców to **jedno zadanie** na `mailCampaignExecutor`, nigdy jedno zadanie na osobę.
+- Wysyłka do wielu odbiorców to **jedno zadanie** na `mailCampaignExecutor`, nigdy jedno zadanie na osobę. Dotyczy też zmian i odwołań terminów, nie tylko newslettera.
+- Mail, który obca osoba może wywołać dowolnie wiele razy (zapis, rezygnacja, powitanie), idzie przez `BrandedMailSender.sendNotice` (wspólny budżet 200/dobę), nigdy przez `send`. Linki do logowania, zwroty i wysyłka organizatora: `send`.
+- Wyjątku z wysyłki nie podawać loggerowi: serwer powtarza w nim adres odbiorcy. Jest `MailDispatcher.describe`.
 - Szkielet HTML maila istnieje **tylko** w `BrandedMailSender` — nie dopisuj lokalnego szablonu „bo ten jeden mail jest inny".
 - Nagłówki `List-Unsubscribe` lecą **wyłącznie** na wysyłce masowej, nigdy na transakcyjnej.
 
