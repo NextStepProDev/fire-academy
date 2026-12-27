@@ -120,6 +120,8 @@ class UserServiceTest {
 
         // Then: every refresh token dies with the old password, so a stolen session cannot survive it
         verify(authTokenRepository).deleteByUserIdAndTokenType(userId, TokenType.REFRESH_TOKEN);
+        // And so does a reset link still waiting in the mailbox
+        verify(authTokenRepository).deleteByUserIdAndTokenType(userId, TokenType.PASSWORD_RESET);
     }
 
     @Test
@@ -136,7 +138,7 @@ class UserServiceTest {
         assertThrows(IllegalArgumentException.class,
             () -> service.changePassword(userId, new ChangePasswordRequest("OldPassword", "NewPassword123")));
         assertEquals("hash-after-reset", afterReset.getPasswordHash());
-        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test

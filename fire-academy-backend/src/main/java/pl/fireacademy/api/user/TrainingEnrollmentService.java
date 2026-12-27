@@ -97,6 +97,17 @@ public class TrainingEnrollmentService {
             throw new IllegalArgumentException(msg.get("trainingenrollment.month.out.of.range"));
         }
 
+        // The same two conditions as signing up for an event (UserEnrollmentService). The frontend already asks
+        // for the missing data; this covers a request sent past it.
+        var user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
+        if (!user.hasPrivacyAccepted()) {
+            throw new IllegalStateException(msg.get("trainingenrollment.privacy.required"));
+        }
+        if (user.getPhone() == null || user.getPhone().isBlank()) {
+            throw new IllegalStateException(msg.get("trainingenrollment.phone.required"));
+        }
+
         var slot = slotRepository.findByIdForUpdate(slotId)
                 .orElseThrow(() -> new NotFoundException(msg.get("trainingslot.not.found")));
         if (!slot.isActive() || slot.isDeleted()) {
@@ -123,9 +134,6 @@ public class TrainingEnrollmentService {
                 throw new IllegalStateException(msg.get("trainingenrollment.full"));
             }
         }
-
-        var user = userRepository.findById(userId)
-                .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));
 
         enrollmentQuota.claim(userId);
         var saved = enrollmentRepository.save(new TrainingEnrollment(slot, user, start, end));

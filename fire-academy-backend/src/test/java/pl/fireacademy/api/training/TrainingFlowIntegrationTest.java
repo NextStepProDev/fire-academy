@@ -267,6 +267,26 @@ class TrainingFlowIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldRequireAPhoneAndTheAcceptedPrivacyPolicyLikeAnEventDoes() throws Exception {
+        TrainingSlot slot = seedSlot(8);
+        var noPhone = new pl.fireacademy.domain.user.User("nophone@fireacademy.test", "Jan", "Kowalski", null);
+        noPhone.setPrivacyAcceptedAt(java.time.Instant.now());
+        var noConsent = new pl.fireacademy.domain.user.User("noconsent@fireacademy.test", "Jan", "Kowalski", "500600700");
+
+        for (var person : java.util.Map.of(noPhone, "numer telefonu", noConsent, "politykę prywatności").entrySet()) {
+            person.getKey().markEmailVerified();
+            String token = jwtService.generateAccessToken(userRepository.save(person.getKey()));
+            mockMvc.perform(post("/api/user/training-slots/" + slot.getId() + "/enroll")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"startMonth\":\"" + CURRENT + "\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString(person.getValue())));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(8, availableSpots(CURRENT, slot.getId()));
+    }
+
+    @Test
     void shouldRejectDuplicateEnrollmentForSameUserAndSlot() throws Exception {
         TrainingSlot slot = seedSlot(8);
         String token = userToken();

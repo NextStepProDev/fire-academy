@@ -1,12 +1,15 @@
 package pl.fireacademy.api.auth;
 
 import pl.fireacademy.infrastructure.mail.MailDispatcher;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import pl.fireacademy.api.InvalidRefreshTokenException;
 import pl.fireacademy.api.auth.AuthDtos.*;
 import pl.fireacademy.domain.auth.AuthToken;
@@ -28,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -72,6 +76,7 @@ public class AuthService {
     private final AdminEmailConfig adminEmailConfig;
     private final MessageService msg;
     private final PasswordPolicyValidator passwordPolicy;
+    private final TransactionTemplate transaction;
 
     // One counter per recipient, both flows sharing it: the thing being rationed is somebody else's
     // inbox, not either endpoint. In memory on purpose — a restart resetting it costs nothing, and a
@@ -93,7 +98,8 @@ public class AuthService {
             AuthMailService authMailService,
             AdminEmailConfig adminEmailConfig,
             MessageService msg,
-            PasswordPolicyValidator passwordPolicy) {
+            PasswordPolicyValidator passwordPolicy,
+            PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.authTokenRepository = authTokenRepository;
         this.passwordEncoder = passwordEncoder;
@@ -102,6 +108,7 @@ public class AuthService {
         this.adminEmailConfig = adminEmailConfig;
         this.msg = msg;
         this.passwordPolicy = passwordPolicy;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     // Intentionally NOT @Transactional, for the same reason as login below: the password policy calls
@@ -161,9 +168,8 @@ public class AuthService {
 
     // Intentionally NOT @Transactional: a transaction would pin a Hikari connection for the whole
     // method, including the ~100ms+ BCrypt comparison. Under a login flood that starves the small
-    // pool (idle-in-transaction connections), cascading 500s to every DB-backed endpoint. Each
-    // repository write here is independent, so a per-call auto-commit transaction is sufficient and
-    // releases the connection before BCrypt runs.
+    // pool (idle-in-transaction connections), cascading 500s to every DB-backed endpoint. The writes go in
+    // a short transaction of their own, opened only once BCrypt is done.
     public AuthTokensResponse login(LoginRequest request) {
         User user = userRepository.findByEmailIgnoreCase(request.email()).orElse(null);
         if (user == null) {
@@ -205,14 +211,7 @@ public class AuthService {
 
         if (!passwordMatches) {
             log.debug("Invalid password attempt for: {}", MailDispatcher.maskAddress(request.email()));
-            // Increment failed attempts and potentially lock the account
-            user.incrementFailedLoginAttempts();
-            userRepository.save(user);
-            if (user.isAccountLocked()) {
-                // Logged, not reported: the caller has just got the password wrong, so telling them about
-                // the lock would confirm that the account exists.
-                log.warn("Account locked due to failed attempts: {}", MailDispatcher.maskAddress(request.email()));
-            }
+            transaction.executeWithoutResult(status -> countFailedAttempt(user));
             throw new IllegalArgumentException(msg.get("auth.login.invalid"));
         }
 
@@ -223,25 +222,59 @@ public class AuthService {
         // Hashes made at a lower cost (before BCRYPT_STRENGTH was raised) are redone now, while the
         // plain password is at hand — otherwise they would stay weak until the next password change.
         // Only after every check above, so a refused login never rewrites the hash.
-        if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
-            user.setPasswordHash(passwordEncoder.encode(request.password()));
-            userRepository.save(user);
+        String strongerHash = passwordEncoder.upgradeEncoding(user.getPasswordHash())
+            ? passwordEncoder.encode(request.password()) : null;
+
+        return Objects.requireNonNull(transaction.execute(status -> completeLogin(user, request.password(), strongerHash)));
+    }
+
+    /**
+     * Everything a login writes, on a freshly read and locked row. {@code checked} was read before the slow
+     * BCrypt comparison; saving that copy would undo whatever happened to the account in the meantime — a
+     * password reset, a role taken away. The lock also settles the order against a reset: either this login
+     * commits first and the reset deletes its refresh token, or it sees the new hash and is refused.
+     */
+    private AuthTokensResponse completeLogin(User checked, String password, @Nullable String strongerHash) {
+        User user = userRepository.findByIdForUpdate(checked.getId())
+            .orElseThrow(() -> new IllegalArgumentException(msg.get("auth.login.invalid")));
+        boolean sameHash = Objects.equals(user.getPasswordHash(), checked.getPasswordHash());
+        // A different hash is not always a different password: a parallel login may have just strengthened it.
+        if (!sameHash && !passwordEncoder.matches(password, user.getPasswordHash())) {
+            throw new IllegalArgumentException(msg.get("auth.login.invalid"));
+        }
+        if (user.isAccountLocked()) {
+            throw new IllegalStateException(msg.get("auth.login.locked", user.getRemainingLockoutMinutes()));
         }
 
-        // Successful login - reset failed attempts
-        if (user.getFailedLoginAttempts() > 0) {
-            user.resetFailedLoginAttempts();
-            userRepository.save(user);
+        if (strongerHash != null && sameHash) {
+            user.setPasswordHash(strongerHash);
         }
-
+        user.resetFailedLoginAttempts();
         if (!user.isAdmin() && adminEmailConfig.isAdminEmail(user.getEmail())) {
             user.setRole(UserRole.ADMIN);
-            userRepository.save(user);
             log.info("AUTO-ADMIN-PROMOTION: {} promoted to ADMIN during login", MailDispatcher.maskAddress(user.getEmail()));
         }
+        userRepository.save(user);
 
         log.info("User logged in: {}", MailDispatcher.maskAddress(user.getEmail()));
         return generateTokens(user);
+    }
+
+    /** Counts on the locked row, so guesses sent in parallel are all counted. */
+    private void countFailedAttempt(User checked) {
+        User user = userRepository.findByIdForUpdate(checked.getId()).orElse(null);
+        // Locked by a parallel guess (more must not extend the window), or the password has just been replaced.
+        if (user == null || user.isAccountLocked()
+                || !Objects.equals(user.getPasswordHash(), checked.getPasswordHash())) {
+            return;
+        }
+        user.incrementFailedLoginAttempts();
+        userRepository.save(user);
+        if (user.isAccountLocked()) {
+            // Logged, not reported: the caller has just got the password wrong, so telling them about
+            // the lock would confirm that the account exists.
+            log.warn("Account locked due to failed attempts: {}", MailDispatcher.maskAddress(user.getEmail()));
+        }
     }
 
     @Transactional
@@ -344,13 +377,19 @@ public class AuthService {
         // A password reset confirms mailbox access → we lift any account lockout
         // (after 5 failed attempts) so the user can log in right away.
         user.resetFailedLoginAttempts();
-        authToken.markAsUsed();
+        // Flushed before the deletions: the update takes the row lock, so a login still running with the old
+        // password has either stored its token (deleted below) or will see the new hash and be refused.
+        userRepository.saveAndFlush(user);
+        // Asked again now that the row is ours: the link may have been used or revoked since the check above,
+        // which the breached-password lookup and BCrypt can put seconds back. Throwing undoes the update.
+        if (authTokenRepository.findValidToken(tokenHash, TokenType.PASSWORD_RESET, Instant.now()).isEmpty()) {
+            throw new IllegalArgumentException(msg.get("auth.reset.invalid"));
+        }
 
         // Invalidate all refresh tokens for this user (force re-login on all devices)
         authTokenRepository.deleteByUserIdAndTokenType(user.getId(), TokenType.REFRESH_TOKEN);
-
-        userRepository.save(user);
-        authTokenRepository.save(authToken);
+        // This link and every other one still waiting in the mailbox: each could set the password again.
+        authTokenRepository.deleteByUserIdAndTokenType(user.getId(), TokenType.PASSWORD_RESET);
 
         authMailService.sendPasswordChangedNotification(user);
 

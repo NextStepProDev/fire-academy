@@ -107,11 +107,15 @@ public class UserService {
             User current = reloadWithSamePassword(user);
             current.setPasswordHash(newHash);
             current.resetFailedLoginAttempts();
-            userRepository.save(current);
+            // Flushed first: the update takes the row lock, so a login still running with the old password has
+            // either committed its token (deleted below) or will see the new hash and be refused.
+            userRepository.saveAndFlush(current);
             // Changing the password is how a user secures a compromised account, so it must also cut the
             // sessions the attacker holds: drop every refresh token (same as a password reset does). Without
             // this a stolen refresh token stayed usable for its full 7-day lifetime after the "fix".
             authTokenRepository.deleteByUserIdAndTokenType(userId, TokenType.REFRESH_TOKEN);
+            // A reset link requested earlier could otherwise still replace the new password.
+            authTokenRepository.deleteByUserIdAndTokenType(userId, TokenType.PASSWORD_RESET);
         });
         jwtAuthenticationFilter.evictUser(userId);
     }
@@ -329,6 +333,7 @@ public class UserService {
      * Only a coaching client can grant it: without the flag there is no calendar to consent to, and
      * storing a consent for one would leave a health-data declaration on an account that has none.
      */
+    @Transactional
     public UserDtos.UserResponse grantTrainingConsent(UUID userId) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException(msg.get("error.user.not.found")));

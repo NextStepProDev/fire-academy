@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { authApi } from '../api/client'
 import { loginUser as apiLogin } from '../api/auth'
-import { saveTokens, clearTokens, hasTokens, type AuthTokens } from '../utils/tokenStorage'
+import { saveTokens, clearTokens, hasTokens, onSessionEndedElsewhere, type AuthTokens } from '../utils/tokenStorage'
 import { ApiError } from '../utils/errors'
 import { useToast } from './ToastContext'
 import type { User } from '../types'
@@ -107,6 +107,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener('auth:session-expired', handler)
     return () => window.removeEventListener('auth:session-expired', handler)
   }, [queryClient, showToast])
+
+  // Signed out in another tab: this one must not keep showing the account's data.
+  useEffect(() => onSessionEndedElsewhere(() => {
+    setUser(null)
+    queryClient.clear()
+  }), [queryClient])
 
   const login = useCallback(async (email: string, password: string) => {
     const tokens = await apiLogin({ email, password })

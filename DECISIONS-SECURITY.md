@@ -42,6 +42,18 @@
   trzymało jedno połączenie i czekało na drugie — 8 naraz zatrzymywało całą aplikację na 10 s. Zapis idzie
   w osobnej, krótkiej transakcji, która jeszcze raz porównuje hash (reset hasła w międzyczasie wygrywa).
   Pilnuje `shouldNotExhaustThePoolWhenManyWrongPasswordsArriveAtOnce`
+- ⚠️ **Logowanie zapisuje na świeżo odczytanym, zablokowanym wierszu** (`AuthService.completeLogin`,
+  `findByIdForUpdate`; 27.12.2026). Konto jest czytane przed wolnym BCryptem, a zapis tamtej kopii cofał to, co
+  stało się w międzyczasie: reset hasła, odebranie admina, licznik złych prób. Inny hash niż sprawdzony = odmowa,
+  chyba że hasło do niego pasuje (równoległe logowanie właśnie przeliczyło hash na mocniejszy). `User` ma
+  `@DynamicUpdate`, żeby edycja konta przez admina nie nadpisała hasła zmienionego w tej samej chwili.
+  Pilnuje `ConcurrentAccountChangeIntegrationTest`
+- **Zmiana i reset hasła kasują wszystkie linki resetu** tej osoby, nie tylko użyty (27.12.2026)
+- **Wylogowanie w jednej karcie czyści pozostałe** (`onSessionEndedElsewhere` w `tokenStorage.ts`): zdarzenie
+  `storage` liczy się tylko przy usunięciu tokenów, rotacja w innej karcie nie wylogowuje
+- **Poczta na produkcji wymaga szyfrowania** (`starttls.required` w `application-prod.yml`). Samo `enable` po cichu
+  wysyła otwartym tekstem, gdy serwer nie zaproponuje STARTTLS; teraz mail nie wychodzi i zostaje błąd w logu.
+  ⚠️ Zmiana dostawcy na port 465 wymaga innego ustawienia. Pilnuje `ProductionMailEncryptionTest`
 - **bcrypt z kosztem 12** (`SecurityConfig.BCRYPT_STRENGTH`, 03.12.2026; od `0e2e230` był 10 pod serwer
   z 1 GB RAM). Atrapa `AuthService.DUMMY_PASSWORD_HASH` **musi mieć ten sam koszt** — tańsza atrapa sprawia,
   że nieistniejący adres odpowiada szybciej i wraca enumeracja kont (pilnuje `AuthServiceTest`). Hash

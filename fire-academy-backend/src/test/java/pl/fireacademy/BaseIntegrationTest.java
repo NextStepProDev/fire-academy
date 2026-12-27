@@ -72,10 +72,11 @@ public abstract class BaseIntegrationTest {
 
     protected String createUserAndGetToken(String email, String firstName, String lastName, UserRole role) {
         User user = userRepository.findByEmail(email).orElseGet(() -> {
-            User u = new User(email, firstName, lastName, null);
+            User u = new User(email, firstName, lastName, "500600700");
             u.setPasswordHash("$2a$12$dummyhash");
             u.setRole(role);
             u.markEmailVerified();
+            u.setPrivacyAcceptedAt(java.time.Instant.now());
             return userRepository.save(u);
         });
         return jwtService.generateAccessToken(user);

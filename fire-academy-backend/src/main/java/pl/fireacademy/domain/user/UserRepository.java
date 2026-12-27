@@ -1,8 +1,10 @@
 package pl.fireacademy.domain.user;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,12 @@ import java.util.UUID;
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByEmail(String email);
+
+    // Reads the current row and holds it until the transaction ends. Call it before the user is loaded in that
+    // transaction: an entity already in the persistence context keeps the values it was read with.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") UUID id);
 
     // Full list (e.g. "send to everyone" email) — not paginated.
     List<User> findAllByOrderByCreatedAtDesc();
