@@ -144,6 +144,10 @@ public class AdminTrainingSlotService {
      * Scheduled deactivation: the slot stops taking place from the given date. Sessions before it
      * happen normally. Notifies current subscribers by email (J) (indefinite +
      * those covering the month of the date). The date cannot be in the past.
+     * <p>
+     * A slot already deactivated can be given another date. Only the difference counts: a later date brings the
+     * sessions in between back, an earlier one closes more of them. Whatever was closed before stays as it was —
+     * registering it again would refund sessions that a month paid in the meantime never included.
      */
     @Transactional
     public TrainingSlotResponse deactivate(UUID id, java.time.LocalDate from) {
@@ -154,15 +158,23 @@ public class AdminTrainingSlotService {
         if (from.isBefore(java.time.LocalDate.now())) {
             throw new IllegalArgumentException(msg.get("trainingslot.deactivate.past"));
         }
+        var former = slot.getDeactivatedFrom();
+        if (former != null && former.isBefore(from)) {
+            requireDeactivationReversible(id, former, from);
+            refundService.revokeForDeactivation(id, former, from);
+        }
         slot.setDeactivatedFrom(from);
         var saved = slotRepository.save(slot);
 
         // Every session from `from` on no longer happens — register refunds for already-paid subscribers,
         // exactly as if each of those sessions were cancelled. Bounded to the booking horizon; unpaid
         // months are no-ops (a refund arises only for a session in a month the subscriber has paid).
-        forEachSessionInWindow(from, saved.getDayOfWeek(),
-                d -> refundService.registerForSlotSession(saved, d, TrainingRefund.TYPE_SESSION, null,
-                        TrainingRefundService.ClosureCause.DEACTIVATION));
+        forEachSessionInWindow(from, saved.getDayOfWeek(), d -> {
+            if (former == null || d.isBefore(former)) {
+                refundService.registerForSlotSession(saved, d, TrainingRefund.TYPE_SESSION, null,
+                        TrainingRefundService.ClosureCause.DEACTIVATION);
+            }
+        });
 
         var info = mailInfo(saved);
         var recipients = recipientsFrom(id, YearMonth.from(from));
@@ -182,12 +194,20 @@ public class AdminTrainingSlotService {
         var saved = slotRepository.save(slot);
         if (former != null) {
             // Blocked if any deactivated session already had a cash refund / spent credit; otherwise revoke them.
-            forEachSessionInWindow(former, saved.getDayOfWeek(),
-                    d -> requireRefundsReversibleForSlotSession(id, d, TrainingRefundService.ClosureCause.DEACTIVATION));
-            forEachSessionInWindow(former, saved.getDayOfWeek(),
-                    d -> refundService.revokeForSlotSession(id, d, TrainingRefundService.ClosureCause.DEACTIVATION));
+            requireDeactivationReversible(id, former, null);
+            refundService.revokeForDeactivation(id, former, null);
         }
         return toResponse(saved, YearMonth.now().toString());
+    }
+
+    /** Blocks bringing deactivated sessions back when their refunds can no longer be cleanly reversed. */
+    private void requireDeactivationReversible(UUID slotId, java.time.LocalDate from,
+                                               java.time.@Nullable LocalDate until) {
+        switch (refundService.deactivationRestoreBlock(slotId, from, until)) {
+            case CASH_PAID_OUT -> throw new IllegalStateException(msg.get("trainingrefund.restore.cash"));
+            case CREDIT_SPENT -> throw new IllegalStateException(msg.get("trainingrefund.restore.credit.consumed"));
+            case NONE -> { }
+        }
     }
 
     /** Blocks a restore/reactivation when the refunds it would revive can no longer be cleanly reversed. */
@@ -203,7 +223,7 @@ public class AdminTrainingSlotService {
 
     /**
      * Runs an action for every slot-weekday date from {@code from} up to the end of the booking horizon.
-     * Shared by scheduled deactivation, its undo, and permanent deletion — all of which stop upcoming sessions.
+     * Shared by scheduled deactivation and permanent deletion — both of which stop upcoming sessions.
      */
     private void forEachSessionInWindow(java.time.LocalDate from, int dayOfWeek,
                                                     java.util.function.Consumer<java.time.LocalDate> action) {
@@ -628,18 +648,7 @@ public class AdminTrainingSlotService {
     /** A deactivated slot can be reactivated only while every skipped session's refund is still reversible. */
     private boolean isReactivatable(TrainingSlot s) {
         var from = s.getDeactivatedFrom();
-        if (from == null) {
-            return true;
-        }
-        var horizon = YearMonth.now().plusMonths(2).atEndOfMonth();
-        var cause = TrainingRefundService.ClosureCause.DEACTIVATION;
-        for (var d = from; !d.isAfter(horizon); d = d.plusDays(1)) {
-            if (d.getDayOfWeek().getValue() == s.getDayOfWeek()
-                    && (refundService.hasCashRefundForSlotSession(s.getId(), d, cause)
-                        || refundService.hasConsumedCreditForSlotSession(s.getId(), d, cause))) {
-                return false;
-            }
-        }
-        return true;
+        return from == null || refundService.deactivationRestoreBlock(s.getId(), from, null)
+                == TrainingRefundService.RestoreBlock.NONE;
     }
 }

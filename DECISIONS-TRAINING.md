@@ -73,6 +73,13 @@ transakcje się nie zakleszczyły) **przed** pierwszym odczytem — encja już w
 
 Wypisanie tylko **skraca** subskrypcję: zakończona wcześniej nie wraca do życia przez przesunięcie `end_month`.
 
+**Dezaktywacja slotu liczy tylko różnicę** (0.5.69). Zwroty dezaktywacji szuka się po **zakresie dat**
+(`findBySlotFrom`), nigdy po dniu tygodnia slotu, bo dzień tygodnia można zmienić już po ich utworzeniu.
+Późniejsza data cofa zwroty zajęć, które wracają (z tą samą blokadą gotówki i zużytej nadpłaty co
+reaktywacja), wcześniejsza dopisuje tylko nowo zamknięte. Ponowne przejście po datach już zamkniętych
+zwracałoby pieniądze za zajęcia, których miesiąc opłacony w międzyczasie nie obejmował. Zwroty za zajęcia
+sprzed dziś zostają: te już przepadły. Zużycie nadpłaty ocenia się dla wszystkich dat razem, nie po jednej.
+
 Testy: `TrainingRefundLedgerIntegrationTest`.
 
 ### V26 — snapshot kwoty + audyt przedprodukcyjny (2026-07-03)

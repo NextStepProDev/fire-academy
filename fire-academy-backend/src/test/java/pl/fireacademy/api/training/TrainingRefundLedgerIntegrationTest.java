@@ -281,6 +281,141 @@ class TrainingRefundLedgerIntegrationTest extends BaseIntegrationTest {
                 "miesiąc bez odwołanych zajęć + zwrot za nie = dokładnie to, co wpłacono");
     }
 
+    private void deactivate(LocalDate from, ResultMatcher expected) throws Exception {
+        mockMvc.perform(post("/api/admin/training-slots/" + slot.getId() + "/deactivate")
+                .header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"from\":\"" + from + "\"}"))
+            .andExpect(expected);
+    }
+
+    private void reactivate(ResultMatcher expected) throws Exception {
+        mockMvc.perform(post("/api/admin/training-slots/" + slot.getId() + "/reactivate")
+                .header("Authorization", "Bearer " + admin))
+            .andExpect(expected);
+    }
+
+    private void changeWeekday(int dayOfWeek) {
+        transaction.executeWithoutResult(s ->
+                slotRepository.findById(slot.getId()).orElseThrow().setDayOfWeek(dayOfWeek));
+    }
+
+    private void settle(LocalDate date, String type) {
+        refundService.settle(refunds().stream().filter(r -> r.getSessionDate().equals(date)).findFirst()
+                .orElseThrow().getId(), type);
+    }
+
+    private List<LocalDate> refundDates() {
+        return refunds().stream().map(TrainingRefund::getSessionDate).sorted().toList();
+    }
+
+    @Test
+    void shouldDropRefundsOfSessionsThatComeBackWhenADeactivationIsPostponed() throws Exception {
+        pay(subscribe(), fullMonth(), 0);
+        var mondays = mondays(NEXT);
+        deactivate(mondays.getFirst(), status().isOk());
+        assertEquals(mondays, refundDates());
+
+        deactivate(mondays.get(2), status().isOk());
+
+        assertEquals(mondays.subList(2, mondays.size()), refundDates());
+    }
+
+    @Test
+    void shouldRefusePostponingOnlyWhenCashWasPaidForASessionThatComesBack() throws Exception {
+        pay(subscribe(), fullMonth(), 0);
+        var mondays = mondays(NEXT);
+        deactivate(mondays.getFirst(), status().isOk());
+        settle(mondays.get(1), TrainingRefund.SETTLEMENT_REFUNDED);
+
+        deactivate(mondays.get(2), status().isConflict());
+        assertEquals(mondays, refundDates(), "odmowa niczego nie zmienia");
+
+        deactivate(mondays.get(1), status().isOk());
+        assertEquals(mondays.subList(1, mondays.size()), refundDates());
+    }
+
+    @Test
+    void shouldDropDeactivationRefundsAlsoAfterTheWeekdayChanged() throws Exception {
+        pay(subscribe(), fullMonth(), 0);
+        deactivate(mondays(NEXT).getFirst(), status().isOk());
+        changeWeekday(3);
+
+        reactivate(status().isOk());
+
+        assertEquals(List.of(), refundDates());
+    }
+
+    @Test
+    void shouldRefuseReactivationAfterAWeekdayChangeWhenCashWasPaid() throws Exception {
+        pay(subscribe(), fullMonth(), 0);
+        deactivate(mondays(NEXT).getFirst(), status().isOk());
+        settle(mondays(NEXT).getFirst(), TrainingRefund.SETTLEMENT_REFUNDED);
+        changeWeekday(3);
+
+        mockMvc.perform(get("/api/admin/training-slots").header("Authorization", "Bearer " + admin))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                    .jsonPath("$[0].reactivatable").value(false));
+        reactivate(status().isConflict());
+
+        assertEquals(mondays(NEXT), refundDates());
+    }
+
+    @Test
+    void shouldNotRefundAMonthPaidAfterItsSessionsWereAlreadyOff() throws Exception {
+        var mondays = mondays(NEXT);
+        var te = subscribe();
+        deactivate(mondays.get(2), status().isOk());
+        pay(te, 2 * 90L, 0);   // the bill already left out everything from the third Monday on
+
+        deactivate(mondays.get(2), status().isOk());
+
+        assertEquals(List.of(), refundDates());
+    }
+
+    @Test
+    void shouldRefundOnlyTheNewlyClosedSessionsWhenADeactivationIsBroughtForward() throws Exception {
+        var mondays = mondays(NEXT);
+        var te = subscribe();
+        deactivate(mondays.get(2), status().isOk());
+        pay(te, 2 * 90L, 0);
+
+        deactivate(mondays.get(1), status().isOk());
+
+        assertEquals(List.of(mondays.get(1)), refundDates());
+    }
+
+    @Test
+    void shouldKeepRefundsOfSessionsAlreadyMissedWhenTheTrainingComesBack() throws Exception {
+        var te = subscribeFromThisMonth();
+        var missed = LocalDate.now().with(java.time.temporal.TemporalAdjusters.previous(java.time.DayOfWeek.MONDAY));
+        refundRepository.save(new TrainingRefund(te, missed, PRICE, TrainingRefund.TYPE_SESSION, null));
+        refundRepository.save(new TrainingRefund(te, mondays(NEXT).getFirst(), PRICE, TrainingRefund.TYPE_SESSION, null));
+        transaction.executeWithoutResult(s ->
+                slotRepository.findById(slot.getId()).orElseThrow().setDeactivatedFrom(missed));
+
+        reactivate(status().isOk());
+
+        assertEquals(List.of(missed), refundDates(), "te zajęcia już przepadły, reaktywacja ich nie odda");
+    }
+
+    @Test
+    void shouldRefuseReactivationWhenOnlyPartOfTheSurplusIsLeft() throws Exception {
+        var te = subscribe();
+        pay(te, fullMonth(), 0);
+        var mondays = mondays(NEXT);
+        deactivate(mondays.get(mondays.size() - 2), status().isOk());
+        for (var date : refundDates()) {
+            settle(date, TrainingRefund.SETTLEMENT_CREDITED);
+        }
+        // Half of the 180 zl went into another month: each session alone still looks covered, together they are not.
+        paymentRepository.save(new TrainingPayment(te, NEXT.plusMonths(1), PRICE, BigDecimal.ZERO, true));
+
+        reactivate(status().isConflict());
+
+        assertEquals(2, refunds().size());
+    }
+
     private void deleteAccount() throws Exception {
         mockMvc.perform(delete("/api/admin/users/" + regularUserId()).header("Authorization", "Bearer " + admin))
             .andExpect(status().is2xxSuccessful());

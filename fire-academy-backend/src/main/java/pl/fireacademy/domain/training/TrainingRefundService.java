@@ -240,6 +240,38 @@ public class TrainingRefundService {
         deleteReversible(refundsToRevert(refundRepository.findBySlotAndDate(slotId, date), undone));
     }
 
+    /** Why sessions cannot be brought back, if anything stands in the way. */
+    public enum RestoreBlock { NONE, CASH_PAID_OUT, CREDIT_SPENT }
+
+    /**
+     * Whether a slot deactivated from {@code from} can take place again up to (not including) {@code until};
+     * {@code null} means for good. All its sessions are judged together, because several credited refunds draw on
+     * one surplus: each alone may look covered when their sum no longer is.
+     */
+    @Transactional(readOnly = true)
+    public RestoreBlock deactivationRestoreBlock(UUID slotId, LocalDate from, @Nullable LocalDate until) {
+        var toRevert = deactivationRefundsToRevert(slotId, from, until);
+        if (anyCash(toRevert)) {
+            return RestoreBlock.CASH_PAID_OUT;
+        }
+        return anyConsumedCredit(toRevert) ? RestoreBlock.CREDIT_SPENT : RestoreBlock.NONE;
+    }
+
+    /** A deactivation was undone or postponed — drop the refunds of the sessions that take place after all. */
+    @Transactional
+    public void revokeForDeactivation(UUID slotId, LocalDate from, @Nullable LocalDate until) {
+        deleteReversible(deactivationRefundsToRevert(slotId, from, until));
+    }
+
+    /** Sessions before today were missed for good, so their refunds stay owed whatever happens to the slot. */
+    private List<TrainingRefund> deactivationRefundsToRevert(UUID slotId, LocalDate from, @Nullable LocalDate until) {
+        var today = LocalDate.now();
+        var refunds = refundRepository.findBySlotFrom(slotId, from.isBefore(today) ? today : from).stream()
+                .filter(r -> until == null || r.getSessionDate().isBefore(until))
+                .toList();
+        return refundsToRevert(refunds, ClosureCause.DEACTIVATION);
+    }
+
     /** A day off was removed — drop the refunds that come back to life across all slots of that date. */
     @Transactional
     public void revokeForHoliday(LocalDate date) {

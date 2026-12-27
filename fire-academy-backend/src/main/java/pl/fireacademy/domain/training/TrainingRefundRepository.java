@@ -50,7 +50,14 @@ public interface TrainingRefundRepository extends JpaRepository<TrainingRefund, 
     @Query("SELECT r FROM TrainingRefund r WHERE r.sessionDate = :date AND r.enrollment.slot.id = :slotId")
     List<TrainingRefund> findBySlotAndDate(@Param("slotId") UUID slotId, @Param("date") LocalDate date);
 
-    /** Enrollment ids that still have an unresolved refund for a slot's session date — drives the "do zwrotu" badge. */
+    /**
+     * All refunds of a slot from {@code from} on (any settlement). Matched by date only, never by weekday: the
+     * slot's weekday can be edited after the refunds were registered.
+     */
+    @Query("SELECT r FROM TrainingRefund r JOIN FETCH r.enrollment e JOIN FETCH e.slot "
+            + "WHERE e.slot.id = :slotId AND r.sessionDate >= :from")
+    List<TrainingRefund> findBySlotFrom(@Param("slotId") UUID slotId, @Param("from") LocalDate from);
+
     /**
      * Of these subscriptions, the ones that already carry a refund for this session date.
      * <p>
@@ -74,6 +81,7 @@ public interface TrainingRefundRepository extends JpaRepository<TrainingRefund, 
     List<Object[]> sumByEnrollmentForMonth(@Param("ids") java.util.Collection<UUID> ids,
                                            @Param("month") String month);
 
+    /** Enrollment ids that still have an unresolved refund for a slot's session date — drives the "do zwrotu" badge. */
     @Query("SELECT r.enrollment.id FROM TrainingRefund r "
             + "WHERE r.enrollment.slot.id = :slotId AND r.sessionDate = :date AND r.settledAt IS NULL")
     List<UUID> findPendingEnrollmentIdsForSlotAndDate(@Param("slotId") UUID slotId, @Param("date") LocalDate date);
