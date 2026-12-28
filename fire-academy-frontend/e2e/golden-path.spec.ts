@@ -120,6 +120,27 @@ test.describe('Golden Path — gość', () => {
     await expect(page.getByRole('link', { name: /Zaloguj/i }).first()).toBeVisible()
   })
 
+  // The link shrinks while pressed, so a click near its edge used to be released beside it and lost.
+  test('kliknięcie tuż przy brzegu linku działa', async ({ page }) => {
+    await page.goto('/treningi')
+    const link = page.locator('nav a[href="/szkolenia"]:visible').first()
+    await expect(link).toBeVisible()
+    // The click itself is checked, not the page behind it: loading that one is another matter.
+    await link.evaluate(el => el.addEventListener('click', event => {
+      event.preventDefault()
+      el.setAttribute('data-clicked', '')
+    }))
+    await page.evaluate(() => document.fonts.ready)
+    const box = (await link.boundingBox())!
+
+    await page.mouse.move(box.x + 1, box.y + box.height / 2)
+    await page.mouse.down()
+    // Fully shrunk first: released halfway, the link is still under the pointer.
+    await expect.poll(() => link.evaluate(el => getComputedStyle(el).scale)).toBe('0.95')
+    await page.mouse.up()
+    await expect(link).toHaveAttribute('data-clicked')
+  })
+
   test('stopka ma link do polityki prywatności', async ({ page }) => {
     await page.goto('/treningi')
     const footer = page.locator('footer')
