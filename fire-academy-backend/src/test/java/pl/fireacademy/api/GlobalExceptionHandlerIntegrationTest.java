@@ -41,4 +41,21 @@ class GlobalExceptionHandlerIntegrationTest extends BaseIntegrationTest {
             .andExpect(status().isMethodNotAllowed())
             .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
     }
+
+    @Test
+    void shouldReturn400WhenMappingParameterIsMissing() throws Exception {
+        // GET is mapped only with `token` present → UnsatisfiedServletRequestParameterException, not 500.
+        mockMvc.perform(get("/api/public/marketing/unsubscribe"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
+    void shouldReturn415ForUnsupportedContentType() throws Exception {
+        mockMvc.perform(post("/api/public/marketing/unsubscribe")
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("token"))
+            .andExpect(status().isUnsupportedMediaType())
+            .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+    }
 }
