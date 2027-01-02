@@ -120,3 +120,22 @@ pomijany, więc skrypt działa i bez niego.
 Opcjonalne: `ADMIN_HIDDEN_EMAILS` (CSV — konta techniczne/deweloperskie z adminem do testów, **ukryte na liście użytkowników** w panelu, filtr w SQL `AdminEmailConfig.isHiddenEmail`); profil `oauth2`: `OAUTH2_GOOGLE_CLIENT_ID/SECRET`
 
 ---
+
+## Logi serwera (journald)
+
+Wszystkie kontenery piszą do dziennika systemowego, więc logi przeżywają deploy. Limit rozmiaru i wieku ustawia się **raz na serwerze** (nie w compose), także po postawieniu nowej maszyny:
+
+```bash
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=500M\nMaxRetentionSec=30day\nMaxFileSec=1day\n' | sudo tee /etc/systemd/journald.conf.d/app-logs.conf
+sudo systemctl restart systemd-journald
+journalctl --disk-usage
+```
+
+Czytanie błędów z ostatnich dwóch dni, także sprzed deployu:
+
+```bash
+sudo journalctl CONTAINER_NAME=fa-backend-prod --since "2 days ago" | grep -A 20 ERROR
+```
+
+⚠️ Limit dotyczy całego dziennika serwera, nie tylko aplikacji. Ubuntu może trzymać drugą kopię w `/var/log/syslog` (rsyslog); jej rotację ustawia `/etc/logrotate.d/rsyslog`.

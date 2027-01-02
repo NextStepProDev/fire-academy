@@ -39,11 +39,10 @@ services:
     # image before adding.
     security_opt:
       - no-new-privileges:true
+    # journald: a json-file log dies with its container on every deploy. Size and age limits live
+    # on the server (INFRA.md).
     logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+      driver: journald
 
   backend:
     image: ghcr.io/${GHCR_OWNER}/fire-academy-backend:${VERSION:-latest}
@@ -96,10 +95,7 @@ services:
     security_opt:
       - no-new-privileges:true
     logging:
-      driver: "json-file"
-      options:
-        max-size: "20m"
-        max-file: "3"
+      driver: journald
 
   frontend:
     image: ghcr.io/${GHCR_OWNER}/fire-academy-frontend:${VERSION:-latest}
@@ -130,10 +126,7 @@ services:
     security_opt:
       - no-new-privileges:true
     logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+      driver: journald
 
 volumes:
   fa_postgres_data_prod_v18:
